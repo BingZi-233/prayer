@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest"
 
 const pageFiles = [
   "app/admin/page.tsx",
+  "components/admin/status/alerts-notice.tsx",
+  "components/admin/status/overview-stats.tsx",
+  "components/admin/status/today-metrics.tsx",
+  "components/admin/status/usage-card.tsx",
+  "components/admin/status/tools-card.tsx",
+  "components/admin/status/last-error-card.tsx",
   "app/admin/logs/page.tsx",
   "app/admin/sessions/page.tsx",
   "app/admin/handoff/page.tsx",

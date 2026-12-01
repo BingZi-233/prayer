@@ -229,10 +229,12 @@ describe("Base UI migration contract", () => {
   })
 
   it("keeps navigation actions as semantic links", async () => {
-    const [admin, handoff] = await Promise.all([
+    const [adminPage, alerts, handoff] = await Promise.all([
       read("app/admin/page.tsx"),
+      read("components/admin/status/alerts-notice.tsx"),
       read("app/admin/handoff/page.tsx"),
     ])
+    const admin = `${adminPage}\n${alerts}`
 
     expect(admin).toMatch(
       /<Link\s+href="\/admin\/handoff"[\s\S]*buttonVariants\(/

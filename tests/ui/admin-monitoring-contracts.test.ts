@@ -12,7 +12,12 @@ describe("admin monitoring render contracts", () => {
   })
 
   it("gives runtime usage loading, error, and empty states a shared contract", async () => {
-    const source = await readFile("app/admin/page.tsx", "utf8")
+    const [page, usageCard, overview] = await Promise.all([
+      readFile("app/admin/page.tsx", "utf8"),
+      readFile("components/admin/status/usage-card.tsx", "utf8"),
+      readFile("components/admin/status/overview-stats.tsx", "utf8"),
+    ])
+    const source = [page, usageCard, overview].join("\n")
 
     expect(source).toContain("import { DataState, EmptyState }")
     expect(source).toContain("usageError")
