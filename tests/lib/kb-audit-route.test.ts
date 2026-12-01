@@ -19,7 +19,7 @@ const { getAppContextMock, kbRoot, runIngestMock } = vi.hoisted(() => ({
 vi.mock("@/lib/core/app-context", () => ({
   getAppContext: getAppContextMock,
 }))
-vi.mock("@/scripts/ingest", () => ({
+vi.mock("@/lib/knowledge/ingest", () => ({
   runIngest: runIngestMock,
 }))
 vi.mock("@/lib/knowledge/kb-path", async () => {

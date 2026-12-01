@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getAppContext } from "@/lib/core/app-context"
-import { runIngest } from "@/scripts/ingest"
+import { runIngest } from "@/lib/knowledge/ingest"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import { emptyBodyFailure, readEmptyBody } from "@/lib/core/http-security"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
