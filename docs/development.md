@@ -6,6 +6,7 @@ Node 版本见 `.node-version`，pnpm 版本见 `package.json` 的 `packageManag
 使用 `pnpm install --frozen-lockfile` 安装，保证本地与 CI 采用相同依赖。
 
 提交前运行 `pnpm check`，执行 TypeScript、ESLint 和完整 Vitest 测试。
+离线对比 system prompt 变体用 `pnpm prompt:replay`（`--dry-run` 只打印渲染正文，不调模型）。
 涉及页面、路由或打包边界时，还应运行生产构建；本机已有服务时使用
 `NEXT_DIST_DIR=.next-verify pnpm build`，避免覆盖正在服务的 `.next`。
 GitHub Actions 会在 PR 和 main 推送时执行检查、生产构建和 Docker 镜像构建；main 推送会将镜像

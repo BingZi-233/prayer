@@ -1,8 +1,7 @@
 # packyapi 插件:本次升级明确不做的两项(待独立任务)
 
 日期:2026-09-06
-来源:`feat/packyapi-upgrade` 分支的九任务升级(见
-`2026-09-06-packyapi-upgrade-design.md` 与 `../plans/2026-09-06-packyapi-upgrade.md`)
+来源:`feat/packyapi-upgrade` 分支的九任务升级
 
 这两项在升级过程中被识别为真实问题,但都超出「修报价 + 补字段 + 刷文档」的范围,
 故本次明确不做。记在这里以免丢失 —— 不是 TODO 清单,是两份已经论证过的任务简报。
@@ -126,6 +125,5 @@ const both = d.data.filter(
 
 - `plugins/packyapi/scripts/pricing.ts` — 文件头注释计价顺序第 4-5 条;`resolvePrice`
   的 tiers 换算
-- `docs/superpowers/specs/2026-09-06-packyapi-upgrade-design.md` — 「待确认的假设」第 3 条
 - `tests/plugins/packyapi/pricing.test.ts` — 「高峰与阶梯叠加时,input/output 两腿以
   同一个高峰后基准换算」用例
