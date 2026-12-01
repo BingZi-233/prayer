@@ -354,7 +354,6 @@ export class ReflectionRepository {
       .run(note, inc, inc, inc, maxAttempts, chunkId)
   }
 
-  // 升格为正式文档:标 promoted;写文件+向量入库由 applyPromote / API 处理
   promoteReflection(chunkId: number): {
     ok: boolean
     content?: string
