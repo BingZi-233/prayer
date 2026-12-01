@@ -20,8 +20,6 @@ export function openDb(path: string, dim: number = DIM): Database.Database {
 }
 
 export {
-  ensurePerfIndexes,
   ensureQuestionTopicUnique,
-  ensureSeenMessagesCreatedIndex,
   migrateLegacySessionKeys,
 } from "./migrations/index.ts"

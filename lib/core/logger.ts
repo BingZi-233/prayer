@@ -1,7 +1,7 @@
 import type { ChannelId } from "./chat/types"
 import { redactSensitive } from "./log-context"
 
-export type LogLevel = "info" | "warn" | "error"
+type LogLevel = "info" | "warn" | "error"
 
 /**
  * 结构化日志条目(ring buffer + 管理后台)。
@@ -25,10 +25,7 @@ export interface LogEntry {
   raw?: string
 }
 
-/** @deprecated 用 LogEntry;保留别名兼容旧 import */
-export type LogLine = LogEntry
-
-export interface LogMeta {
+interface LogMeta {
   scope?: string
   channel?: ChannelId
   chatId?: string

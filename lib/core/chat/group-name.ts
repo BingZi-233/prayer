@@ -94,14 +94,6 @@ async function loadMembers(groupId: number): Promise<Record<string, string>> {
   return p
 }
 
-/** 测试用:清空浏览器端名称缓存 */
-export function clearClientNameCache(): void {
-  groupsCache = null
-  groupsInflight = null
-  membersByGroup.clear()
-  membersInflight.clear()
-}
-
 /** 解析会话键 → 群号(数字;TG 为负)与 userId */
 export function sessionKeyParts(
   key: string

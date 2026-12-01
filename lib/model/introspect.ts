@@ -9,12 +9,12 @@ import { configuredToolAllowlist, isToolAllowed } from "./tool-policy"
 import { sdkEnv } from "./sdk-env"
 import { canonicalDbPath } from "../core/db/path"
 
-export interface CapabilityTool {
+interface CapabilityTool {
   name: string
   description?: string
   readOnly?: boolean
 }
-export interface CapabilityMcpServer {
+interface CapabilityMcpServer {
   name: string
   status: "connected" | "failed" | "needs-auth" | "pending" | "disabled"
   version?: string
@@ -22,12 +22,12 @@ export interface CapabilityMcpServer {
   scope?: string
   tools: CapabilityTool[]
 }
-export interface CapabilitySkill {
+interface CapabilitySkill {
   name: string
   description: string
   argumentHint?: string
 }
-export interface CapabilityPlugin {
+interface CapabilityPlugin {
   name: string
   path: string
   source?: string

@@ -5,38 +5,27 @@ import { randomUUID } from "node:crypto"
  * does not identify a person, so these values must never be rendered as a user
  * identity or used for authorization.
  */
-export const ADMIN_AUDIT_ACTOR_TYPES = [
+const ADMIN_AUDIT_ACTOR_TYPES = [
   "shared-admin-token",
   "development-unprotected",
 ] as const
 
 export type AdminAuditActorType = (typeof ADMIN_AUDIT_ACTOR_TYPES)[number]
 
-export const ADMIN_AUDIT_COMPLETION_RESULTS = [
+const ADMIN_AUDIT_COMPLETION_RESULTS = [
   "accepted",
   "rejected",
   "failed",
   "partial",
 ] as const
 
-export const ADMIN_AUDIT_RESULTS = [
-  "started",
-  ...ADMIN_AUDIT_COMPLETION_RESULTS,
-] as const
+export type AdminAuditResult =
+  "started" | (typeof ADMIN_AUDIT_COMPLETION_RESULTS)[number]
+type CompletedAdminAuditResult = (typeof ADMIN_AUDIT_COMPLETION_RESULTS)[number]
 
-export type AdminAuditResult = (typeof ADMIN_AUDIT_RESULTS)[number]
-export type CompletedAdminAuditResult =
-  (typeof ADMIN_AUDIT_COMPLETION_RESULTS)[number]
+const ADMIN_AUDIT_MUTATION_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const
 
-export const ADMIN_AUDIT_MUTATION_METHODS = [
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-] as const
-
-export type AdminAuditMutationMethod =
-  (typeof ADMIN_AUDIT_MUTATION_METHODS)[number]
+type AdminAuditMutationMethod = (typeof ADMIN_AUDIT_MUTATION_METHODS)[number]
 
 /**
  * Detail deliberately excludes strings, arrays, nested objects, request

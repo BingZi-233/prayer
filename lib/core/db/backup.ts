@@ -38,7 +38,7 @@ export function checkDatabaseIntegrity(
   }
 }
 
-export function assertDatabaseIntegrity(db: Database.Database): void {
+function assertDatabaseIntegrity(db: Database.Database): void {
   const result = checkDatabaseIntegrity(db)
   if (!result.ok) {
     throw new Error(`数据库完整性检查失败：${result.messages.join("；")}`)

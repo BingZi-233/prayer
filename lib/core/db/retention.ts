@@ -30,7 +30,7 @@ export type RetentionPolicy = Readonly<{
   transcriptsDays: number
 }>
 
-export type RetentionTableReport = Readonly<{
+type RetentionTableReport = Readonly<{
   table: string
   available: boolean
   cutoff: number | string

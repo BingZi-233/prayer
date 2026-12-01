@@ -1,9 +1,5 @@
 import { createHash } from "node:crypto"
-import {
-  lstatSync,
-  readdirSync,
-  realpathSync,
-} from "node:fs"
+import { lstatSync, readdirSync, realpathSync } from "node:fs"
 import { relative, resolve, sep } from "node:path"
 import type { Repo } from "../core/db/repo.ts"
 import {
@@ -14,7 +10,7 @@ import {
 } from "./kb-path.ts"
 import { splitCompactedFaq } from "./reflection/compact-chunks.ts"
 
-export type KbFreshnessIssueCode =
+type KbFreshnessIssueCode =
   | "FILE_READ_ERROR"
   | "SYMLINK_OUTSIDE_ROOT"
   | "MISSING_INDEX_DOC"
@@ -25,13 +21,13 @@ export type KbFreshnessIssueCode =
   | "VECTOR_COUNT_MISMATCH"
   | "VECTOR_DIMENSION_MISMATCH"
 
-export interface KbFreshnessIssue {
+interface KbFreshnessIssue {
   code: KbFreshnessIssueCode
   path: string
   detail: string
 }
 
-export interface KbFreshnessFile {
+interface KbFreshnessFile {
   path: string
   sha256: string
   expectedChunks: number

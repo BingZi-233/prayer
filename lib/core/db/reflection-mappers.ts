@@ -31,16 +31,6 @@ export function parseReflectionSource(
   return null
 }
 
-/** 解析存库的 JSON 字符串数组;非法或非数组一律回退 [] */
-export function parseStringArray(s: string): string[] {
-  try {
-    const v = JSON.parse(s)
-    return Array.isArray(v) ? v : []
-  } catch {
-    return []
-  }
-}
-
 // kb_chunks(reflection JOIN meta)行 → 反思条目视图;reflectionEntries/
 // reflectionEntrySummaries/reflectionEntryDetail 三处共用,保证形状一致
 export function mapReflectionRow(r: ReflectionRow): ReflectionEntry {
@@ -63,7 +53,7 @@ export function mapReflectionRow(r: ReflectionRow): ReflectionEntry {
 const REVIEW_STATES = new Set(["accepted", "declined", "failed", "legacy"])
 
 /** 未知取值一律视为未评审(null),不让脏值穿透到类型层。 */
-export function normalizeReviewState(
+function normalizeReviewState(
   s: string | null | undefined
 ): ReviewState | null {
   return s && REVIEW_STATES.has(s) ? (s as ReviewState) : null

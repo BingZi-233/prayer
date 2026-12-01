@@ -1,7 +1,7 @@
 import type { ImageInput } from "../../core/chat/events"
 
 export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024
-export const DEFAULT_TIMEOUT_MS = 15_000
+const DEFAULT_TIMEOUT_MS = 15_000
 
 export interface TelegramFileInfo {
   file_path?: string

@@ -139,7 +139,7 @@ export function buildPrompt(
 }
 
 // 主动模式哨兵:无把握时 agent 只输出此串。任何出站路径命中都必须吞掉,绝不可发给用户。
-export const NO_ANSWER_SENTINEL = "__NO_ANSWER__"
+const NO_ANSWER_SENTINEL = "__NO_ANSWER__"
 
 // 主动模式指令:未答复轮询拼在 user prompt 首段(非 system),
 // 使主动/正常两条路径共享同一 system 前缀、TTL 内可跨路径命中缓存。

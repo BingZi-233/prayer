@@ -1,6 +1,6 @@
 // reflection 页共享的视图类型(/api/reflection 系列的响应形状)。
 // 放 components/ 而非 app/:页面与区块组件都要用,不能反过来让区块组件 import app/。
-export interface GroupRow {
+interface GroupRow {
   groupId: number
   cursor: number
   lagMs: number | null
@@ -38,7 +38,7 @@ export interface EntryDetail {
 export type EntryStatus =
   "pending" | "approved" | "rejected" | "promoted" | "history"
 
-export interface Pagination {
+interface Pagination {
   page: number
   pageSize: number
   total: number

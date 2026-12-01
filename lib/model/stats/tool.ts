@@ -26,9 +26,9 @@ export interface ToolStat {
 }
 
 /** site → tool → stat */
-export type ToolStatsSnapshot = Record<string, Record<string, ToolStat>>
+type ToolStatsSnapshot = Record<string, Record<string, ToolStat>>
 
-export interface ToolStatRow extends ToolStat {
+interface ToolStatRow extends ToolStat {
   tool: string
 }
 
@@ -103,7 +103,6 @@ export interface KbCoverage {
   ratio: number
 }
 
-/** cs 插件的 kb_search MCP 全名;与 lib/conversation/agent.ts 的 CS_KB_TOOL 一致 */
 const KB_SEARCH_SUFFIX = "__kb_search"
 
 /** 知识库覆盖率:有依据的 run 数 / 总 run 数 */

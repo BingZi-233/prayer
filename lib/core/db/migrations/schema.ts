@@ -59,7 +59,7 @@ function ensureToolStatsDaily(db: Database.Database): void {
  * - proactive_replies(channel,group_id,created_at):proactiveGroupCounts
  *   按群聚合,原只有 created_at 单列
  */
-export function ensurePerfIndexes(db: Database.Database): void {
+function ensurePerfIndexes(db: Database.Database): void {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_re_created_at ON resolution_events(created_at);
     CREATE INDEX IF NOT EXISTS idx_gm_created_at ON group_messages(created_at);
@@ -110,7 +110,7 @@ export function ensureQuestionTopicUnique(db: Database.Database): void {
  * v7: seen_messages 按 created_at 的 prune 需要 seek 索引(此前只有主键)。
  * 该表每条入站消息一行、永不清理,是库体积的主要构成之一。
  */
-export function ensureSeenMessagesCreatedIndex(db: Database.Database): void {
+function ensureSeenMessagesCreatedIndex(db: Database.Database): void {
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_seen_created ON seen_messages(created_at)"
   )
@@ -1007,7 +1007,7 @@ export function migrateToVersion7(db: Database.Database): void {
 }
 
 /** v8：热点读取路径索引。 */
-export function ensureHotReadIndexes(db: Database.Database): void {
+function ensureHotReadIndexes(db: Database.Database): void {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_qt_updated_at ON question_topics(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_sessions_human_since ON sessions(human_mode, human_since);

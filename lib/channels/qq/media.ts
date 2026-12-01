@@ -46,9 +46,9 @@ export interface ImageData {
 }
 
 /** 下载硬超时:NapCat 返回的多媒体 URL 不可信,挂起会卡死入站富化 */
-export const DEFAULT_DL_TIMEOUT_MS = 15_000
+const DEFAULT_DL_TIMEOUT_MS = 15_000
 /** 图片大小上限:base64 后 ~1.33x 进内存,超限直接放弃 */
-export const DEFAULT_DL_MAX_BYTES = 5 * 1024 * 1024
+const DEFAULT_DL_MAX_BYTES = 5 * 1024 * 1024
 
 export interface FetchImageBase64Opts {
   fetchFn?: typeof fetch

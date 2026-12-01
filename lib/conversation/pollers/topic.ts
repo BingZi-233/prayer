@@ -3,7 +3,6 @@ import { emitErrorSafely } from "../../core/bus"
 import { logger } from "../../core/logger"
 import { errorMessage } from "../../core/log-context"
 import type { Repo } from "../../core/db/repo"
-import { embed as defaultEmbed } from "../../model/embed"
 import { DEFAULT_QUERY_TIMEOUT_MS, withTimeout } from "../../model/timeout"
 import { noToolQueryOptions } from "../../model/query-options"
 import { drainQuery } from "../../model/drain"
@@ -79,7 +78,6 @@ export interface TopicPollerDeps {
   settleMs?: number
   windowMax?: number
   topicPromptMax?: number
-  embed?: (text: string) => Promise<Float32Array>
   queryFn?: typeof sdkQuery
   /** 用于限定主题统计范围的品牌身份。 */
   brand?: BrandInput
@@ -99,7 +97,6 @@ interface Resolved {
   settleMs: number
   windowMax: number
   topicPromptMax: number
-  embed: (text: string) => Promise<Float32Array>
   queryFn: typeof sdkQuery
   brand: BrandProfile
   queryTimeoutMs: number
@@ -165,7 +162,6 @@ function resolve(deps: TopicPollerDeps): Resolved {
     settleMs: deps.settleMs ?? 60_000,
     windowMax: deps.windowMax ?? 50,
     topicPromptMax: deps.topicPromptMax ?? 40,
-    embed: deps.embed ?? defaultEmbed,
     queryFn: deps.queryFn ?? sdkQuery,
     brand: resolveBrand(deps.brand),
     queryTimeoutMs: deps.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS,

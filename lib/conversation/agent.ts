@@ -61,7 +61,7 @@ export interface AgentDeps {
 }
 
 // claude CLI 内置输出风格名(大小写敏感)
-export const CONCISE_OUTPUT_STYLE = "Concise"
+const CONCISE_OUTPUT_STYLE = "Concise"
 
 // run 默认超时:留足 maxTurns=20 + 工具往返;超过基本是 relay 挂死而非慢
 export const DEFAULT_RUN_TIMEOUT_MS = 180_000

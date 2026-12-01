@@ -38,7 +38,7 @@ const MAX_REVIEW_ENTRIES = 20
 const MAX_REVIEW_CHARS = 24_000
 
 /** 超预算失败原因:手动路径作为失败 reason 返回,自动路径写入 review_note。 */
-export const OVER_REVIEW_BUDGET_REASON = "升格来源超过单批字符预算"
+const OVER_REVIEW_BUDGET_REASON = "升格来源超过单批字符预算"
 
 /**
  * 单条(answer 已替换为升格来源)序列化后是否超过单批评审字符预算。

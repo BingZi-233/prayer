@@ -1,9 +1,6 @@
 import { CURRENT_MESSAGE_HEADER, THREAD_HEADER } from "../model/prompt"
 import { sanitizeForModel } from "../model/sanitize-input"
 
-export const PRIOR_USER_CONTEXT_LIMIT = 10
-export const PRIOR_CONTEXT_MAX_CHARS = 2000
-export const PRIOR_LINE_MAX_CHARS = 400
 export const EMPTY_AT_PLACEHOLDER =
   "（用户仅 @ 了 bot，无新正文；请结合近期发言作答）"
 
@@ -18,46 +15,14 @@ function normalizeLine(text: string, lineMax: number): string {
     .join("\n")
 }
 
-/** texts 已是旧→新；从新到旧纳入直到 maxChars */
-export function clipPriorTexts(
-  texts: string[],
-  maxChars: number,
-  lineMax: number
-): string[] {
-  const kept: string[] = []
-  let used = 0
-  for (let i = texts.length - 1; i >= 0; i--) {
-    const line = normalizeLine(texts[i], lineMax)
-    const cost = line.length + 3 // "- " + newline estimate
-    if (kept.length > 0 && used + cost > maxChars) break
-    if (kept.length === 0 && cost > maxChars) {
-      kept.push(line.slice(0, Math.max(1, maxChars - 1)) + "…")
-      break
-    }
-    kept.push(line)
-    used += cost
-  }
-  return kept.reverse()
-}
-
-export function formatPriorContext(
-  prior: string[],
-  currentBody: string
-): string {
-  if (!prior.length) return currentBody
-  const lines = prior.map((p) => `- ${p}`).join("\n")
-  const cur = currentBody.trim() ? currentBody.trim() : EMPTY_AT_PLACEHOLDER
-  return `【用户近期发言（@前，旧→新）】\n${lines}\n【当前消息】\n${cur}`
-}
-
 /** 跟丢追问的窗口：再早的群聊对「还是这样」已经帮不上忙，也避免灌进整段 2 小时缓冲。 */
 export const THREAD_WINDOW_MS = 45 * 60_000
 export const THREAD_USER_LINES = 4
 export const THREAD_OTHER_LINES = 6
 export const THREAD_CONTEXT_MAX_CHARS = 1800
-export const THREAD_LINE_MAX_CHARS = 280
+const THREAD_LINE_MAX_CHARS = 280
 
-export type ThreadSpeaker = "user" | "admin" | "other" | "bot"
+type ThreadSpeaker = "user" | "admin" | "other" | "bot"
 
 export interface ThreadTurn {
   at: number
@@ -72,7 +37,7 @@ const THREAD_LABEL: Record<ThreadSpeaker, string> = {
   bot: "客服",
 }
 
-export function speakerOf(
+function speakerOf(
   role: string | null,
   userId: string,
   currentUserId: string
