@@ -1,8 +1,12 @@
 import type { ActionSend } from "./events"
 
-/** 通道标识；discord 一期仅预留类型，不实现 */
-export const CHANNEL_IDS = ["qq", "tg", "discord"] as const
+/** 通道标识。展示名 / 凭证判定见 channel-meta.ts。 */
+export const CHANNEL_IDS = ["qq", "tg"] as const
 export type ChannelId = (typeof CHANNEL_IDS)[number]
+
+export function isChannelId(v: unknown): v is ChannelId {
+  return typeof v === "string" && (CHANNEL_IDS as readonly string[]).includes(v)
+}
 
 /** 通道无关会话引用（白名单 / 游标 / policy / 管理面） */
 export interface ChatRef {

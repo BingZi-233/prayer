@@ -29,5 +29,6 @@ describe("session key 编解码", () => {
   it("非法 key 返回 null", () => {
     expect(parseSessionKey("nope")).toBeNull()
     expect(parseSessionKey("")).toBeNull()
+    expect(parseSessionKey("discord:1:2")).toBeNull()
   })
 })

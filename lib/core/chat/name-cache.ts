@@ -1,7 +1,7 @@
 // 进程级名称缓存:会话名(channel:chatId)与 QQ 用户名分表存放(绝不能混 key)。
 // TTL 24h;命中则 API 层不再打 OneBot。
 // 默认挂 SQLite 持久化(agent.db),进程重启后未过期条目继续命中。
-// 磁盘层仍用 INTEGER group_id(正=QQ、负=TG 启发式);内存与 API 以 chat-ref 为准。
+// 磁盘 INTEGER group_id 仅 store 层兼容读旧快照;内存与 API 以 chat-ref 为准。
 
 import type { ChannelId } from "@/lib/core/chat/types"
 import { canonicalDbPath } from "@/lib/core/db/path"
@@ -25,11 +25,6 @@ export type ChatNameRow = {
 type ExpEntry = { name: string; exp: number }
 type MembersSnap = { rows: UserNameRow[]; exp: number }
 type GroupsSnap = { rows: GroupNameRow[]; exp: number }
-
-/** 历史数字 id → 通道启发式:负号 TG,否则 QQ */
-function channelOfNumericGroupId(groupId: number): ChannelId {
-  return groupId < 0 ? "tg" : "qq"
-}
 
 function chatNameKey(channel: ChannelId, chatId: string): string {
   return `${channel}:${chatId}`
@@ -68,13 +63,10 @@ export class NameCache {
     if (!id || !name) return
     this.chatNames.set(chatNameKey(channel, id), { name, exp })
     if (persistNow !== undefined) {
-      const n = Number(id)
-      if (Number.isFinite(n)) {
-        try {
-          this.persist?.saveGroup(n, name, exp, persistNow)
-        } catch {
-          /* 写盘失败不阻断主链路 */
-        }
+      try {
+        this.persist?.saveChat(channel, id, name, exp, persistNow)
+      } catch {
+        /* 写盘失败不阻断主链路 */
       }
     }
   }
@@ -92,10 +84,9 @@ export class NameCache {
           exp: snap.groupsSnap.exp,
         }
       }
-      for (const g of snap.groups) {
+      for (const g of snap.chats) {
         if (!this.alive(g.exp)) continue
-        const channel = channelOfNumericGroupId(g.groupId)
-        this.putChatName(channel, String(g.groupId), g.name, g.exp)
+        this.putChatName(g.channel, g.chatId, g.name, g.exp)
       }
       for (const u of snap.users) {
         if (this.alive(u.exp))
@@ -156,34 +147,11 @@ export class NameCache {
     return out
   }
 
-  /** @deprecated 用 getChatName;数字 id 启发式通道 */
+  /** 数字 id 双通道查找（QQ 优先）；新代码用 getChatName。 */
   getGroupName(groupId: number): string | undefined {
     if (!Number.isFinite(groupId)) return undefined
-    return this.getChatName(channelOfNumericGroupId(groupId), String(groupId))
-  }
-
-  /**
-   * @deprecated 用 setChatName
-   * TG 用负 chatId;QQ 用正群号。
-   */
-  setGroupName(groupId: number, name: string, ttlMs = NAME_CACHE_TTL_MS): void {
-    if (!Number.isFinite(groupId) || !name) return
-    this.setChatName(
-      channelOfNumericGroupId(groupId),
-      String(groupId),
-      name,
-      ttlMs
-    )
-  }
-
-  /** @deprecated 用 listCachedChatNames;兼容旧 UI 数字 groupId */
-  listCachedGroupNames(): GroupNameRow[] {
-    return this.listCachedChatNames()
-      .map((r) => {
-        const groupId = Number(r.chatId)
-        return { groupId, groupName: r.chatName }
-      })
-      .filter((r) => Number.isFinite(r.groupId))
+    const id = String(groupId)
+    return this.getChatName("qq", id) ?? this.getChatName("tg", id)
   }
 
   getUserName(userId: number): string | undefined {
@@ -295,9 +263,7 @@ export function getNameCache(): NameCache {
   if (
     existing &&
     (typeof existing.listCachedChatNames !== "function" ||
-      typeof existing.setChatName !== "function" ||
-      typeof existing.listCachedGroupNames !== "function" ||
-      typeof existing.setGroupName !== "function")
+      typeof existing.setChatName !== "function")
   ) {
     g.__nameCache = undefined
   }

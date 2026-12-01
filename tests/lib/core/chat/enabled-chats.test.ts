@@ -160,7 +160,6 @@ describe("isChatEnabled", () => {
     })
     expect(isChatEnabled(cfg, "tg", "100")).toBe(false)
     expect(isChatEnabled(cfg, "qq", "-100")).toBe(false)
-    expect(isChatEnabled(cfg, "discord", "100")).toBe(false)
   })
 })
 

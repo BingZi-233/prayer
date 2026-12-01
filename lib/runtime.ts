@@ -7,9 +7,15 @@ import type { AssembleDeps } from "./conversation/assemble"
 import { bindUsagePersistence } from "./model/stats/usage"
 import { bindToolStatsPersistence } from "./model/stats/tool"
 import { mcpChildEnv } from "./model/sdk-env"
-import type { Channel, ChannelId, ChannelStatus } from "./core/chat/types"
+import {
+  CHANNEL_IDS,
+  type Channel,
+  type ChannelId,
+  type ChannelStatus,
+} from "./core/chat/types"
+import { CHANNEL_META } from "./core/chat/channel-meta"
 import { ChannelRegistry } from "./channels/registry"
-import { createChannels } from "./channels/factory"
+import { createChannels, type ChannelFactoryContext } from "./channels/factory"
 import { resolveRuntimeChatConfig } from "./core/chat/enabled-chats"
 import { resolveBrand } from "./core/brand"
 import { redactSensitive } from "./core/log-context"
@@ -21,13 +27,12 @@ export interface RuntimeStatus {
   state: RuntimeState
   /** 运行管线已装配且所有必要通道当前可用。 */
   ready: boolean
-  /** 兼容字段:qq 通道是否已连接 */
-  wsConnected: boolean
   sessionCount: number
   handoffQueue: number
   lastError?: string
   bootedAt?: number
-  channels?: ChannelStatus[]
+  /** 停机为空数组；启动失败为 failureChannels 快照。 */
+  channels: ChannelStatus[]
 }
 
 export interface RuntimeReadiness {
@@ -81,23 +86,10 @@ export interface RuntimeBuilders {
   makeAgent: (cfg: AppConfig, repo: Repo) => Agent
   assemble: (args: AssembleDeps) => () => void
   /**
-   * 测试注入：覆盖默认 QQ 工厂。
-   * url 为空时 factory 不调用本函数。生产路径可不传（用 createChannels 默认表）。
+   * 测试注入：按通道覆盖默认工厂。
+   * 无凭证时 factory 不会调用（与 credentialConfigured 同门禁）。
    */
-  makeQqChannel?: (
-    url: string,
-    token: string | undefined,
-    onStatus: (c: boolean) => void
-  ) => Channel
-  /**
-   * 测试注入：覆盖默认 TG 工厂。
-   * token 为空时 factory 不调用本函数。
-   */
-  makeTgChannel?: (
-    token: string,
-    repo: Repo,
-    onStatus?: (c: boolean) => void
-  ) => Channel
+  channelOverrides?: ChannelFactoryContext["overrides"]
 }
 
 async function defaultBuilders(): Promise<RuntimeBuilders> {
@@ -142,7 +134,7 @@ async function defaultBuilders(): Promise<RuntimeBuilders> {
         // 知识库检索由 cs 插件的 MCP server 承载,其子进程经 env DB_PATH(见 start)打开 DB。
       }),
     assemble,
-    // 通道构造走 createChannels 默认工厂表；测试通过 makeQqChannel/makeTgChannel 覆盖
+    // 通道构造走 createChannels 默认工厂表；测试通过 channelOverrides 覆盖
   }
 }
 
@@ -160,7 +152,6 @@ export class RuntimeManager {
   private teardown?: () => void
   private unbindUsage?: () => void
   private unbindToolStats?: () => void
-  private wsConnected = false
   // 每个 manager 仍保留实例级队列，保护测试/多实例调用者；管理 API 另用
   // serializeRuntimeMutation 包住配置和插件文件 mutation 的完整事务。
   private lifecycle: Promise<void> = Promise.resolve()
@@ -183,15 +174,11 @@ export class RuntimeManager {
     return {
       state: this.effectiveState(ready),
       ready,
-      wsConnected: this.wsConnected,
       sessionCount: this.repo ? this.repo.countSessions() : 0,
       handoffQueue: this.repo ? this.repo.countHumanSessions() : 0,
       lastError: this.safeDiagnostic(this.lastError),
       bootedAt: this.bootedAt,
-      channels:
-        this.registry || this.failureChannels.length > 0
-          ? channels.map((channel) => this.safeChannelStatus(channel))
-          : undefined,
+      channels: channels.map((channel) => this.safeChannelStatus(channel)),
     }
   }
 
@@ -229,18 +216,17 @@ export class RuntimeManager {
     return this.registry?.get(id)
   }
 
-  async getGroups(): Promise<unknown[] | undefined> {
-    const chats = await this.registry?.get("qq")?.listChats?.()
-    if (!chats) return undefined
-    // 保持 OneBot 原始形态,兼容 /api/onebot/groups 的 parseGroups
-    return chats.map((c) => ({
-      group_id: Number(c.id),
-      group_name: c.name,
-    }))
+  async getGroups(
+    channel: ChannelId
+  ): Promise<{ id: string; name: string }[] | undefined> {
+    return this.registry?.get(channel)?.listChats?.()
   }
 
-  async getGroupMembers(groupId: number): Promise<unknown[] | undefined> {
-    return this.registry?.get("qq")?.listMembers?.(String(groupId))
+  async getGroupMembers(
+    channel: ChannelId,
+    chatId: string
+  ): Promise<unknown[] | undefined> {
+    return this.registry?.get(channel)?.listMembers?.(chatId)
   }
 
   async start(cfg: AppConfig, builders: RuntimeBuilders): Promise<void> {
@@ -270,8 +256,9 @@ export class RuntimeManager {
         enabledChats.map((chat) => chat.channel)
       )
       if (adminSurface) requiredChannels.add(adminSurface.channel)
-      if (cfg.onebotWsUrl?.trim()) requiredChannels.add("qq")
-      if (cfg.telegramBotToken?.trim()) requiredChannels.add("tg")
+      for (const id of CHANNEL_IDS) {
+        if (CHANNEL_META[id].credentialConfigured(cfg)) requiredChannels.add(id)
+      }
       this.requiredChannels = [...requiredChannels]
 
       this.unbindUsage = bindUsagePersistence(repo, {
@@ -335,39 +322,7 @@ export class RuntimeManager {
       const channels = createChannels({
         cfg,
         repo,
-        onStatus: {
-          qq: (c) => {
-            this.wsConnected = c
-          },
-        },
-        overrides: {
-          ...(builders.makeQqChannel
-            ? {
-                qq: (ctx) => {
-                  const url = ctx.cfg.onebotWsUrl?.trim()
-                  if (!url) return null
-                  return builders.makeQqChannel!(
-                    url,
-                    ctx.cfg.onebotAccessToken || undefined,
-                    ctx.onStatus?.qq ?? (() => {})
-                  )
-                },
-              }
-            : {}),
-          ...(builders.makeTgChannel
-            ? {
-                tg: (ctx) => {
-                  const token = ctx.cfg.telegramBotToken?.trim()
-                  if (!token) return null
-                  return builders.makeTgChannel!(
-                    token,
-                    ctx.repo,
-                    ctx.onStatus?.tg
-                  )
-                },
-              }
-            : {}),
-        },
+        overrides: builders.channelOverrides,
       })
       for (const ch of channels) {
         registry.register(ch)
@@ -479,7 +434,6 @@ export class RuntimeManager {
     this.registry = undefined
     this.requiredChannels = []
     this.repo = undefined
-    this.wsConnected = false
   }
 
   private async stopUnlocked(): Promise<void> {

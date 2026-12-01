@@ -18,7 +18,16 @@ import {
 import { SectionCard } from "@/components/admin/section-card"
 import { SearchSelect } from "@/components/admin/search-select"
 
+import { CHANNEL_IDS, type ChannelId } from "@/lib/core/chat/types"
+import { CHANNEL_META } from "@/lib/core/chat/channel-meta"
 import type { ConfigForm } from "./use-config-form"
+
+const ADMIN_CHANNEL_ITEMS: Record<string, string> = {
+  none: "无",
+  ...Object.fromEntries(
+    CHANNEL_IDS.map((id) => [id, CHANNEL_META[id].adminLabel])
+  ),
+}
 
 export function AdminSettings({
   cfg,
@@ -43,7 +52,7 @@ export function AdminSettings({
   | "setAdminChatId"
   | "adminGroupOptions"
   | "adminTgOptions"
-> ) {
+>) {
   return (
     <SectionCard
       title="管理面"
@@ -53,10 +62,10 @@ export function AdminSettings({
         <Field>
           <FieldLabel htmlFor="adminChannel">通道</FieldLabel>
           <Select
-            items={{ none: "无", qq: "QQ", tg: "Telegram" }}
+            items={ADMIN_CHANNEL_ITEMS}
             value={cfg.adminSurface?.channel ?? "none"}
             onValueChange={(v) => {
-              if (v !== null) setAdminChannel(v as "none" | "qq" | "tg")
+              if (v !== null) setAdminChannel(v as "none" | ChannelId)
             }}
           >
             <SelectTrigger id="adminChannel">
@@ -65,8 +74,11 @@ export function AdminSettings({
             <SelectContent>
               <SelectGroup>
                 <SelectItem value="none">无</SelectItem>
-                <SelectItem value="qq">QQ</SelectItem>
-                <SelectItem value="tg">Telegram</SelectItem>
+                {CHANNEL_IDS.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {CHANNEL_META[id].adminLabel}
+                  </SelectItem>
+                ))}
               </SelectGroup>
             </SelectContent>
           </Select>
@@ -139,9 +151,7 @@ export function AdminSettings({
         )}
 
         <Field>
-          <FieldLabel htmlFor="handoffTimeoutMin">
-            转人工超时(分钟)
-          </FieldLabel>
+          <FieldLabel htmlFor="handoffTimeoutMin">转人工超时(分钟)</FieldLabel>
           <Input
             id="handoffTimeoutMin"
             inputMode="numeric"

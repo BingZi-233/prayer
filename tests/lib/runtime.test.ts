@@ -89,6 +89,7 @@ function fakeChannel(
 function fakeBuilders(
   overrides: Partial<RuntimeBuilders> = {}
 ): RuntimeBuilders {
+  const { channelOverrides, ...rest } = overrides
   return {
     openDb: () => ({}) as never,
     makeRepo: () =>
@@ -103,8 +104,11 @@ function fakeBuilders(
       }) as never,
     makeAgent: () => ({}) as never,
     assemble: () => () => {},
-    makeQqChannel: () => fakeChannel(),
-    ...overrides,
+    channelOverrides: {
+      qq: () => fakeChannel(),
+      ...channelOverrides,
+    },
+    ...rest,
   }
 }
 
@@ -148,8 +152,11 @@ describe("RuntimeManager", () => {
   })
 
   it("初始 stopped", () => {
-    expect(m.getStatus().state).toBe("stopped")
-    expect(m.getStatus().ready).toBe(false)
+    const s = m.getStatus()
+    expect(s.state).toBe("stopped")
+    expect(s.ready).toBe(false)
+    expect(s.channels).toEqual([])
+    expect(s).not.toHaveProperty("wsConnected")
   })
 
   it("start 后必要通道未连接则 degraded,getStatus 汇报会话数与队列", async () => {
@@ -171,7 +178,7 @@ describe("RuntimeManager", () => {
     expect(process.env.DB_PATH).toBe(":memory:")
   })
 
-  it("makeQqChannel.start 抛错 → runtime 进入 degraded,channel 记 lastError", async () => {
+  it("channelOverrides.qq.start 抛错 → runtime 进入 degraded,channel 记 lastError", async () => {
     const ch = fakeChannel({
       async start() {
         throw new Error("boom")
@@ -187,7 +194,7 @@ describe("RuntimeManager", () => {
         }
       },
     } as never)
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
     const s = m.getStatus()
     expect(s.state).toBe("degraded")
     expect(s.ready).toBe(false)
@@ -211,7 +218,7 @@ describe("RuntimeManager", () => {
         }
       },
     } as never)
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
     const status = m.getStatus()
     expect(status.lastError).toContain("[REDACTED]")
     expect(status.lastError).not.toContain(secret)
@@ -224,7 +231,7 @@ describe("RuntimeManager", () => {
         return true
       },
     })
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
     expect(m.getReadiness()).toEqual(
       expect.objectContaining({
         ready: true,
@@ -257,10 +264,7 @@ describe("RuntimeManager", () => {
         onebotWsUrl: "",
         adminSurface: null,
         telegramBotToken: "",
-        enabledChats: [
-          { channel: "tg", chatId: "-100" },
-          { channel: "discord", chatId: "42" },
-        ],
+        enabledChats: [{ channel: "tg", chatId: "-100" }],
       },
       fakeBuilders()
     )
@@ -270,18 +274,11 @@ describe("RuntimeManager", () => {
     expect(status.lastError).toContain(
       "tg: channel not registered (missing credentials or adapter)"
     )
-    expect(status.lastError).toContain(
-      "discord: channel not registered (missing credentials or adapter)"
-    )
     expect(runtimeFailureMessage(status)).toBe(status.lastError)
     expect(m.getReadiness().unavailableChannels).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: "tg",
-          lastError: expect.stringContaining("missing credentials or adapter"),
-        }),
-        expect.objectContaining({
-          id: "discord",
           lastError: expect.stringContaining("missing credentials or adapter"),
         }),
       ])
@@ -312,7 +309,7 @@ describe("RuntimeManager", () => {
         stops++
       },
     })
-    const b = fakeBuilders({ makeQqChannel: () => ch })
+    const b = fakeBuilders({ channelOverrides: { qq: () => ch } })
     await m.start(cfg, b)
     await m.reconfigure({ ...cfg, botQQ: 9 }, b)
     expect(stops).toBeGreaterThanOrEqual(1)
@@ -328,25 +325,27 @@ describe("RuntimeManager", () => {
     })
     let first = true
     const b = fakeBuilders({
-      makeQqChannel: () =>
-        fakeChannel({
-          async start() {
-            events.push("start")
-            if (first) {
-              first = false
-              signalFirst!()
-              await new Promise<void>((resolve) => {
-                releaseFirst = resolve
-              })
-            }
-          },
-          async stop() {
-            events.push("stop")
-          },
-          isConnected() {
-            return true
-          },
-        }),
+      channelOverrides: {
+        qq: () =>
+          fakeChannel({
+            async start() {
+              events.push("start")
+              if (first) {
+                first = false
+                signalFirst!()
+                await new Promise<void>((resolve) => {
+                  releaseFirst = resolve
+                })
+              }
+            },
+            async stop() {
+              events.push("stop")
+            },
+            isConnected() {
+              return true
+            },
+          }),
+      },
     })
     const pending = m.start(cfg, b)
     await firstStarted
@@ -375,7 +374,8 @@ describe("RuntimeManager", () => {
     await m.stop()
     expect(teardowns).toBe(1)
     expect(closes).toBe(0) // reconfigure/stop 不关共享连接:避免切断 in-flight scanOnce
-    expect(m.getStatus().state).toBe("stopped")
+    expect(m.getStatus()).toMatchObject({ state: "stopped", channels: [] })
+    expect(m.getStatus()).not.toHaveProperty("wsConnected")
   })
 
   it("stop 不会清空进程级总线上的外部监听器", async () => {
@@ -406,8 +406,10 @@ describe("RuntimeManager", () => {
       assemble: () => () => {
         teardowns++
       },
-      makeQqChannel: () => {
-        throw new Error("boom")
+      channelOverrides: {
+        qq: () => {
+          throw new Error("boom")
+        },
       },
     })
     await m.start(cfg, b)
@@ -424,42 +426,56 @@ describe("RuntimeManager", () => {
         ]
       },
     })
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
-    const list = await m.getGroups()
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
+    const list = await m.getGroups("qq")
     expect(list).toEqual([
-      { group_id: 111, group_name: "群甲" },
-      { group_id: 222, group_name: "群乙" },
+      { id: "111", name: "群甲" },
+      { id: "222", name: "群乙" },
     ])
   })
 
   it("未 start → getGroups 返回 undefined", async () => {
-    expect(await m.getGroups()).toBeUndefined()
+    expect(await m.getGroups("qq")).toBeUndefined()
   })
 
   it("qq 无 listChats → getGroups 返回 undefined", async () => {
     const ch = fakeChannel()
     // 默认 fakeChannel 无 listChats
     delete (ch as { listChats?: unknown }).listChats
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
-    expect(await m.getGroups()).toBeUndefined()
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
+    expect(await m.getGroups("qq")).toBeUndefined()
   })
 
-  it("getGroupMembers 委托 qq.listMembers", async () => {
+  it("getGroupMembers 按渠道路由 listMembers", async () => {
     const ch = fakeChannel({
       async listMembers(chatId: string) {
         return [{ user_id: 5, card: "小明", group_id: Number(chatId) }]
       },
     })
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
-    const list = await m.getGroupMembers(111)
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
+    const list = await m.getGroupMembers("qq", "111")
     expect(list).toEqual([{ user_id: 5, card: "小明", group_id: 111 }])
   })
 
   it("qq 无 listMembers → getGroupMembers 返回 undefined", async () => {
     const ch = fakeChannel()
     delete (ch as { listMembers?: unknown }).listMembers
-    await m.start(cfg, fakeBuilders({ makeQqChannel: () => ch }))
-    expect(await m.getGroupMembers(111)).toBeUndefined()
+    await m.start(cfg, fakeBuilders({ channelOverrides: { qq: () => ch } }))
+    expect(await m.getGroupMembers("qq", "111")).toBeUndefined()
+  })
+
+  it("getGroups 按方法存在性路由到对应渠道", async () => {
+    const tg = fakeChannel({
+      id: "tg" as const,
+      async listChats() {
+        return [{ id: "-100", name: "TG 群" }]
+      },
+    })
+    await m.start(
+      { ...cfg, telegramBotToken: "tok" },
+      fakeBuilders({ channelOverrides: { tg: () => tg } })
+    )
+    expect(await m.getGroups("tg")).toEqual([{ id: "-100", name: "TG 群" }])
   })
 
   it("onebotWsUrl 为空 → 不注册 qq 通道", async () => {
@@ -476,7 +492,7 @@ describe("RuntimeManager", () => {
       capabilities: {
         canNotifyOwnAdminSurface: false,
         supportsAdminCommands: false,
-        supportsMemberList: true,
+        supportsMemberList: false,
         supportsGroupList: false,
         supportsMediaDownload: false,
         supportsBypassPipeline: false,
@@ -496,7 +512,7 @@ describe("RuntimeManager", () => {
       { ...cfg, telegramBotToken: "tg-token-xyz" },
       fakeBuilders({
         makeRepo: () => repo as never,
-        makeTgChannel: () => tg,
+        channelOverrides: { tg: () => tg },
       })
     )
     const s = m.getStatus()
@@ -512,9 +528,11 @@ describe("RuntimeManager", () => {
     await m.start(
       { ...cfg, telegramBotToken: "  " },
       fakeBuilders({
-        makeTgChannel: () => {
-          made++
-          return fakeChannel({ id: "tg" as const })
+        channelOverrides: {
+          tg: () => {
+            made++
+            return fakeChannel({ id: "tg" as const })
+          },
         },
       })
     )

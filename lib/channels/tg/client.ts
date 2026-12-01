@@ -92,7 +92,7 @@ export interface TelegramChannelOpts {
 const TG_CAPABILITIES: ChannelCapabilities = {
   canNotifyOwnAdminSurface: false,
   supportsAdminCommands: false,
-  supportsMemberList: true,
+  supportsMemberList: false,
   supportsGroupList: false,
   supportsMediaDownload: true,
   // 通道级 true；per-chat 由 admins-cache / Privacy 启发式关旁路

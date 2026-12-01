@@ -34,11 +34,9 @@ import { Notice } from "@/components/admin/notice"
 import { MetricRows, StatCard, StatGrid } from "@/components/admin/stat"
 import { DataState, EmptyState } from "@/components/admin/data-state"
 import { usePolling } from "@/components/admin/use-polling"
-import {
-  useLive,
-  type Status,
-  type ChannelStatusView,
-} from "@/components/live-provider"
+import { useLive, type Status } from "@/components/live-provider"
+import { CHANNEL_IDS, type ChannelId } from "@/lib/core/chat/types"
+import { CHANNEL_META } from "@/lib/core/chat/channel-meta"
 
 interface UsageRow {
   site: string
@@ -116,21 +114,42 @@ function statusLabel(state: string): string {
   return STATE_LABEL[state] ?? "未知"
 }
 
-function channelOf(s: Status, id: string): ChannelStatusView | undefined {
-  return s.channels?.find((c) => c.id === id)
+function channelOf(s: Status, id: ChannelId) {
+  return s.channels.find((c) => c.id === id)
 }
-function channelPresent(s: Status, id: string): boolean {
-  return !!channelOf(s, id)
+
+function channelMetric(s: Status | null, id: ChannelId) {
+  const meta = CHANNEL_META[id]
+  const ch = s ? channelOf(s, id) : undefined
+  const connected = !!ch && ch.connected && !ch.lastError
+  const present = !!ch
+  const errored = !!ch?.lastError
+  // 停机/启动中 status.channels 为空:不能据此判「未配置」
+  const offline = !!s && !present && runtimeOffline(s)
+  return {
+    label: `${meta.label} 通道`,
+    value: !s
+      ? "—"
+      : offline
+        ? s.state === "starting"
+          ? "启动中"
+          : "未运行"
+        : !present
+          ? "未配置"
+          : connected
+            ? "已连接"
+            : errored
+              ? "异常"
+              : "断开",
+    hint: meta.statusHint,
+    warn:
+      !!s && ((present && !connected) || (offline && s.state !== "starting")),
+  }
 }
-function channelConnected(s: Status, id: string): boolean {
-  const ch = channelOf(s, id)
-  if (ch) return ch.connected && !ch.lastError
-  // 无 channels 时 QQ 回退 wsConnected
-  if (id === "qq") return s.wsConnected
-  return false
-}
-function channelError(s: Status, id: string): boolean {
-  return !!channelOf(s, id)?.lastError
+
+/** 运行时未处于 running/degraded:此时 channels 为空不代表未配置 */
+function runtimeOffline(s: Status): boolean {
+  return s.state !== "running" && s.state !== "degraded"
 }
 
 export default function StatusPage() {
@@ -167,9 +186,8 @@ export default function StatusPage() {
   const m = ov?.metrics
   const channelDown =
     s != null &&
-    (s.channels
-      ? s.channels.some((c) => !c.connected || !!c.lastError)
-      : !s.wsConnected)
+    ((runtimeOffline(s) && s.state !== "starting") ||
+      s.channels.some((c) => !c.connected || !!c.lastError))
   const outboxPending = m?.outbox?.pending ?? 0
   const outboxSending = m?.outbox?.sending ?? 0
   const outboxFailed = m?.outbox?.failed ?? 0
@@ -238,7 +256,7 @@ export default function StatusPage() {
               人工会话 {ov!.humanSessions}
             </Link>
           )}
-          {s?.channels?.map(
+          {s?.channels.map(
             (c) =>
               (!c.connected || c.lastError) && (
                 <Badge
@@ -246,13 +264,11 @@ export default function StatusPage() {
                   variant="destructive"
                   className="h-auto max-w-full justify-start py-1 text-left break-words whitespace-normal"
                 >
-                  {c.id.toUpperCase()} {c.lastError ? "异常" : "未连接"}
+                  {CHANNEL_META[c.id]?.label ?? c.id.toUpperCase()}{" "}
+                  {c.lastError ? "异常" : "未连接"}
                   {c.lastError ? ` · ${c.lastError.slice(0, 40)}` : ""}
                 </Badge>
               )
-          )}
-          {s && s.channels === undefined && !s.wsConnected && (
-            <Badge variant="destructive">WS 未连接</Badge>
           )}
           {(outboxPending > 0 || outboxSending > 0 || outboxFailed > 0) && (
             <Badge variant={outboxFailed > 0 ? "destructive" : "secondary"}>
@@ -308,26 +324,7 @@ export default function StatusPage() {
 
       <MetricRows
         items={[
-          {
-            label: "QQ 通道",
-            value: s ? (channelConnected(s, "qq") ? "已连接" : "断开") : "—",
-            hint: "NapCat 正向 WebSocket 连接。",
-            warn: !!s && !channelConnected(s, "qq"),
-          },
-          {
-            label: "TG 通道",
-            value: !s
-              ? "—"
-              : !channelPresent(s, "tg")
-                ? "未配置"
-                : channelConnected(s, "tg")
-                  ? "已连接"
-                  : channelError(s, "tg")
-                    ? "异常"
-                    : "断开",
-            hint: "Telegram 长轮询通道,未配置则不启动。",
-            warn: !!s && channelPresent(s, "tg") && !channelConnected(s, "tg"),
-          },
+          ...CHANNEL_IDS.map((id) => channelMetric(s, id)),
           {
             label: "知识条目",
             value: ov?.reflectionCount ?? "—",

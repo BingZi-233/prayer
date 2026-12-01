@@ -29,6 +29,7 @@ describe("errorMessage / chatRefFromSession", () => {
     })
     expect(chatRefFromSession(undefined)).toBeUndefined()
     expect(chatRefFromSession("abc")).toBeUndefined()
+    expect(chatRefFromSession("discord:1:2")).toBeUndefined()
   })
 
   it("groupIdFromSession 仍兼容 QQ 数字", () => {

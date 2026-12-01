@@ -1,3 +1,4 @@
+import type { ChannelId } from "@/lib/core/chat/types"
 import type { Tri, GroupPolicy, Row } from "./types"
 
 export function triFrom(v: boolean | undefined): Tri {
@@ -11,14 +12,11 @@ export function triToBool(t: Tri): boolean | undefined {
 }
 
 export function rowLabel(
-  r: Pick<Row, "channel" | "chatId" | "groupId">,
-  nameFn: (id: number) => string
+  r: Pick<Row, "channel" | "chatId">,
+  nameFn: (channel: ChannelId, chatId: string) => string
 ): string {
-  if (r.channel === "qq" && r.groupId > 0) return nameFn(r.groupId)
-  if (r.channel === "tg" && r.groupId !== 0) {
-    const n = nameFn(r.groupId)
-    if (n && n !== String(r.groupId)) return n
-  }
+  const n = nameFn(r.channel, r.chatId)
+  if (n && n !== r.chatId) return n
   return r.chatId
 }
 

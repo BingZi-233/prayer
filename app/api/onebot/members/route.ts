@@ -17,7 +17,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const refresh = req.nextUrl.searchParams.get("refresh") === "1"
     const list = await loadGroupMembers(group, {
       refresh,
-      fetchFn: (gid) => getRuntime().getGroupMembers(gid),
+      fetchFn: (gid) => getRuntime().getGroupMembers("qq", String(gid)),
     })
     if (!list) {
       return NextResponse.json(fail("bot 未连接或无法获取群成员"), {

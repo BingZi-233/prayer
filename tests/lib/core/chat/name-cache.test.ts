@@ -25,11 +25,16 @@ describe("NameCache", () => {
     expect(cache.getUserName(10001)).toBe("小明")
   })
 
-  it("setGroupName 支持 TG 负 chatId,listCachedGroupNames 可见", () => {
-    cache.setGroupName(-1002816910724, "Packycode Chat")
+  it("getGroupName 对 TG 负 chatId 走 tg 通道", () => {
+    cache.setChatName("tg", "-1002816910724", "Packycode Chat")
     expect(cache.getGroupName(-1002816910724)).toBe("Packycode Chat")
-    expect(cache.listCachedGroupNames()).toEqual([
-      { groupId: -1002816910724, groupName: "Packycode Chat" },
+    expect(cache.getChatName("tg", "-1002816910724")).toBe("Packycode Chat")
+    expect(cache.listCachedChatNames()).toEqual([
+      {
+        channel: "tg",
+        chatId: "-1002816910724",
+        chatName: "Packycode Chat",
+      },
     ])
   })
 
@@ -154,16 +159,56 @@ describe("NameCache SQLite 持久化", () => {
     expect(b.getGroupsList()).toBeUndefined()
   })
 
-  it("setGroupName 负 chatId 持久化灌回", () => {
+  it("setChatName TG 负 chatId 持久化灌回", () => {
     const db = openDb(":memory:", 3)
     const store = createSqliteNameCachePersistence(db)
     const a = new NameCache()
     a.attachPersistence(store)
-    a.setGroupName(-1002816910724, "Packycode Chat")
+    a.setChatName("tg", "-1002816910724", "Packycode Chat")
 
     const b = new NameCache()
     b.attachPersistence(store)
+    expect(b.getChatName("tg", "-1002816910724")).toBe("Packycode Chat")
     expect(b.getGroupName(-1002816910724)).toBe("Packycode Chat")
+  })
+
+  it("兼容读旧 {groupId,groupName} 群列表快照与负 INTEGER group_id", () => {
+    const db = openDb(":memory:", 3)
+    const exp = Date.now() + 86_400_000
+    db.prepare(
+      "INSERT INTO name_cache_groups_list (id, rows_json, exp) VALUES (1, ?, ?)"
+    ).run(JSON.stringify([{ groupId: 42, groupName: "群甲" }]), exp)
+    db.prepare(
+      "INSERT INTO name_cache_group (group_id, name, exp) VALUES (?, ?, ?)"
+    ).run(42, "群甲", exp)
+    db.prepare(
+      "INSERT INTO name_cache_group (group_id, name, exp) VALUES (?, ?, ?)"
+    ).run(-1002816910724, "Packycode Chat", exp)
+
+    const store = createSqliteNameCachePersistence(db)
+    const cache = new NameCache()
+    cache.attachPersistence(store)
+    expect(cache.getGroupsList()).toEqual([{ groupId: 42, groupName: "群甲" }])
+    expect(cache.getChatName("qq", "42")).toBe("群甲")
+    expect(cache.getGroupName(42)).toBe("群甲")
+    expect(cache.getChatName("tg", "-1002816910724")).toBe("Packycode Chat")
+    expect(cache.getGroupName(-1002816910724)).toBe("Packycode Chat")
+  })
+
+  it("群列表快照仍写旧形态 {groupId,groupName}(可回滚)", () => {
+    const db = openDb(":memory:", 3)
+    const store = createSqliteNameCachePersistence(db)
+    const a = new NameCache()
+    a.attachPersistence(store)
+    a.setGroupsList([{ groupId: 7, groupName: "新格式" }])
+    const raw = (
+      db
+        .prepare("SELECT rows_json FROM name_cache_groups_list WHERE id = 1")
+        .get() as { rows_json: string }
+    ).rows_json
+    expect(JSON.parse(raw)).toEqual([
+      { groupId: 7, groupName: "新格式" },
+    ])
   })
 
   it("损坏 JSON 不当作空列表命中", () => {

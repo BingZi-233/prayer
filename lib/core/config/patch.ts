@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { allChannelSecretFields } from "../chat/channel-meta"
 import { mergeSecret } from "../settings-writer"
 import {
   appConfigBaseSchema,
@@ -61,9 +62,9 @@ export function mergeConfigPatch(
   const { groupPolicies, ...fields } = patch
   const next: Partial<AppConfig> = { ...fields }
 
-  for (const key of ["onebotAccessToken", "telegramBotToken"] as const) {
+  for (const key of allChannelSecretFields()) {
     if (fields[key] !== undefined)
-      next[key] = mergeSecret(current[key], fields[key])
+      next[key] = mergeSecret(current[key], fields[key] ?? "")
   }
 
   if (groupPolicies !== undefined) {

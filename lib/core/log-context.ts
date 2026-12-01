@@ -1,6 +1,6 @@
 /** 运行日志的上下文工具:错误文案抽取 + 从 sessionKey 反解 chat-ref */
 
-import type { ChannelId } from "./chat/types"
+import { isChannelId, type ChannelId } from "./chat/types.ts"
 
 /** 从 unknown 抽出错误文案 */
 export function errorMessage(err: unknown): string {
@@ -58,7 +58,7 @@ export function chatRefFromSession(
   // 规范键 channel:chatId:userId（chatId 可含冒号）
   if (parts.length >= 3) {
     const channel = parts[0]
-    if (channel === "qq" || channel === "tg" || channel === "discord") {
+    if (isChannelId(channel)) {
       const chatId = parts.slice(1, -1).join(":")
       if (chatId) return { channel, chatId }
     }

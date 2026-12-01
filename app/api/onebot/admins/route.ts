@@ -55,7 +55,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         const members = await loadGroupMembers(groupId, {
           refresh,
           requireRoles: true,
-          fetchFn: (gid) => getRuntime().getGroupMembers(gid),
+          fetchFn: (gid) => getRuntime().getGroupMembers("qq", String(gid)),
         })
         return { groupId, members }
       })

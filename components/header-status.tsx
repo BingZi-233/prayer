@@ -27,12 +27,7 @@ export function HeaderStatus() {
 
   const brandName = overview?.brandName?.trim() || DEFAULT_BRAND.name
 
-  const channels: ChannelStatusView[] =
-    status?.channels !== undefined
-      ? status.channels
-      : status
-        ? [{ id: "qq", connected: status.wsConnected }]
-        : []
+  const channels: ChannelStatusView[] = status?.channels ?? []
 
   const parts: string[] = []
   if (status) parts.push(STATE_LABEL[status.state] ?? status.state)

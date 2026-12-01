@@ -23,6 +23,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field"
+import type { ChannelId } from "@/lib/core/chat/types"
 import { channelLabel } from "@/lib/core/chat/channel-labels"
 import { formatDuration } from "@/lib/core/format-duration"
 import { rowLabel } from "./policy-payload"
@@ -32,7 +33,7 @@ import type { useGroupPolicyForm } from "./use-group-policy-form"
 interface PolicySheetProps {
   form: ReturnType<typeof useGroupPolicyForm>
   globals?: Globals
-  name: (id: number) => string
+  name: (channel: ChannelId, chatId: string) => string
   savingPolicy: boolean
   onSave: () => void
   onClear: (row: Row) => void
