@@ -17,6 +17,11 @@ import {
 } from "../../model/timeout"
 import type { ChannelId } from "../../core/chat/types"
 import type { ChatRef } from "../../core/chat/enabled-chats"
+import {
+  RETENTION_PROACTIVE_MS,
+  RETENTION_RESOLUTION_MS,
+  RETENTION_SEEN_MS,
+} from "../../core/db/retention"
 
 export interface ReflectionPollerDeps {
   repo: Repo
@@ -122,14 +127,6 @@ const PRE_CONTEXT = 10 // band 前作为问题上下文的消息条数
 export const DEFAULT_DUP_TOP_K = 5
 export const DEFAULT_DUP_MAX_DISTANCE = 0.45
 const DEFAULT_KB_CONTEXT_K = 6
-
-// ── 数据保留窗口(消费方口径,见 scanOnce 尾部注释)──
-/** resolution_events:看板只按「今日 0 点起」计数,90 天余量足够 */
-export const RETENTION_RESOLUTION_MS = 90 * 24 * 3600_000
-/** proactive_replies:主动回复页是近期插话/计数视角 */
-export const RETENTION_PROACTIVE_MS = 90 * 24 * 3600_000
-/** seen_messages:入站去重,OneBot 重推发生在秒级 */
-export const RETENTION_SEEN_MS = 7 * 24 * 3600_000
 
 export type ReflectItem = {
   question: string

@@ -5,6 +5,16 @@ import { isAbsolute, join, parse, relative, resolve, sep } from "node:path"
 export const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
+ * 反思循环 5 分钟扫描尾部的时间窗清理(消费方口径)。
+ * poller 自己调 repo.prune*,不走 applyRetention。
+ */
+export const RETENTION_RESOLUTION_MS = 90 * DAY_MS
+/** proactive_replies:主动回复页是近期插话/计数视角 */
+export const RETENTION_PROACTIVE_MS = 90 * DAY_MS
+/** seen_messages:入站去重,OneBot 重推发生在秒级 */
+export const RETENTION_SEEN_MS = 7 * DAY_MS
+
+/**
  * Conservative defaults for data that is only used by the admin views or
  * background reports. The maintenance command is dry-run by default.
  */
