@@ -66,9 +66,14 @@ function parseIntent(s: string): Intent {
   }
 }
 
+/** 分类 LLM 硬超时:短判定任务,超时 fail-open 归 normal,防 relay 挂起拖死会话链 */
+const DEFAULT_INTENT_TIMEOUT_MS = 30_000
+
 export interface IntentClassifierDeps {
   queryFn?: typeof sdkQuery
   brand?: BrandInput
+  /** 分类超时毫秒;<=0 关闭。默认 30s */
+  timeoutMs?: number
 }
 
 export type IntentClassifier = (text: string) => Promise<Intent>
@@ -79,6 +84,7 @@ export function makeIntentClassifier(
   deps: IntentClassifierDeps = {}
 ): IntentClassifier {
   const queryFn = deps.queryFn ?? sdkQuery
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_INTENT_TIMEOUT_MS
   const systemPrompt = buildIntentSystem(deps.brand)
   return async (text: string): Promise<Intent> => {
     if (!text.trim()) return "normal"
@@ -87,7 +93,7 @@ export function makeIntentClassifier(
         site: "intent",
         systemPrompt,
         prompt: wrapUntrustedUserText(text),
-        timeoutMs: 0,
+        timeoutMs,
         queryFn,
       })
       return parseIntent(out)

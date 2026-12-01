@@ -22,9 +22,9 @@ export interface OrchestratorDeps {
   ackEnabled?: boolean
   ackText?: string
   /**
-   * classify 单次超时(ms):意图分类也是无自带超时的 LLM 调用,排在 ACK 后、handle 内。
-   * relay 挂起则永久卡死该会话串行链(用户收到 ACK 却永远等不到答案)。超时 fail-open 归 normal。
-   * 默认 15s;<=0 关闭。
+   * classify 单次超时(ms):排在 ACK 后、handle 内,避免分类拖死该会话串行链。
+   * 超时 fail-open 归 normal。默认 15s;<=0 关闭。intent 自身另有 30s 硬超时
+   * 放弃挂起的 drainQuery(不 abort,与其它无 abort 站点一致)。
    */
   classifyTimeoutMs?: number
   /**

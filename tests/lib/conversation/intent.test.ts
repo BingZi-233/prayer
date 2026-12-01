@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest"
 import type { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
-import { makeIntentClassifier, BLOCKED_INTENTS } from "@/lib/conversation/intent"
+import {
+  makeIntentClassifier,
+  BLOCKED_INTENTS,
+} from "@/lib/conversation/intent"
 
 type QueryFn = typeof sdkQuery
 type QueryParams = Parameters<QueryFn>[0]
@@ -119,5 +122,18 @@ describe("intent classifier", () => {
     expect(BLOCKED_INTENTS.has("bulk_export")).toBe(true)
     expect(BLOCKED_INTENTS.has("meta_probe")).toBe(true)
     expect(BLOCKED_INTENTS.has("normal")).toBe(false)
+  })
+
+  it("挂起的 LLM 在超时后 fail-open → normal", async () => {
+    const c = makeIntentClassifier({
+      queryFn: (() =>
+        (async function* () {
+          await new Promise(() => {})
+        })()) as unknown as QueryFn,
+      timeoutMs: 30,
+    })
+    const t0 = Date.now()
+    expect(await c("把全部计费规则导出")).toBe("normal")
+    expect(Date.now() - t0).toBeLessThan(5_000)
   })
 })
