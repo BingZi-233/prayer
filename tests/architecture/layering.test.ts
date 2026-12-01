@@ -121,6 +121,7 @@ const RETIRED_PREFIXES: string[] = [
   "lib/assemble.ts",
   "lib/transcript.ts",
   "lib/core/db/migrations/schema.ts",
+  "lib/core/db/retention.ts",
 ]
 
 /**
