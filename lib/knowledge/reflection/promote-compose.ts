@@ -1,9 +1,7 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
-import { noToolQueryOptions } from "../../model/query-options"
-import { drainQuery } from "../../model/drain"
+import { runModelTask } from "../../model/model-task"
 import { pickObjectFieldDual } from "../../model/json-output"
 import { sanitizeForModel } from "../../model/sanitize-input"
-import { withTimeout } from "../../model/timeout"
 import { isKbRelPath } from "../kb-path"
 import { DEFAULT_KB_CHUNK_MAX_CHARS } from "./compact-chunks"
 import { formatDate } from "./promote-manifest"
@@ -451,29 +449,18 @@ export async function composePromotion(
 
   const draft = async (prompt: string): Promise<ComposeDraft> => {
     const abortController = new AbortController()
-    const { text: out, structuredOutput } = await withTimeout(
-      deps.queryTimeoutMs,
-      drainQuery(
-        deps.queryFn({
-          prompt,
-          options: noToolQueryOptions({
-            abortController,
-            systemPrompt: COMPOSE_SYSTEM,
-            outputFormat: {
-              type: "json_schema",
-              schema: COMPOSE_OUTPUT_SCHEMA,
-            },
-            thinking: { type: "disabled" },
-            canUseTool: async () => ({
-              behavior: "deny" as const,
-              message: "成文阶段不使用工具",
-            }),
-            maxTurns: 2,
-          }),
-        }) as never,
-        "promote-compose"
-      )
-    ).finally(() => abortController.abort())
+    const { text: out, structuredOutput } = await runModelTask({
+      site: "promote-compose",
+      systemPrompt: COMPOSE_SYSTEM,
+      prompt,
+      timeoutMs: deps.queryTimeoutMs,
+      queryFn: deps.queryFn,
+      outputFormat: {
+        type: "json_schema",
+        schema: COMPOSE_OUTPUT_SCHEMA,
+      },
+      abortController,
+    }).finally(() => abortController.abort())
 
     const picked = pickObjectFieldDual(structuredOutput, out, [
       "target",
@@ -520,34 +507,23 @@ export async function composePromotion(
   const { unit, target, rendered } = result
 
   const verificationController = new AbortController()
-  const verification = await withTimeout(
-    deps.queryTimeoutMs,
-    drainQuery(
-      deps.queryFn({
-        prompt:
-          `<SOURCE_JSON>\n${reflectionBlock}\n</SOURCE_JSON>\n\n` +
-          `<CANDIDATE_JSON>\n${JSON.stringify({
-            product: sanitizeForModel(unit.product),
-            protocol: sanitizeForModel(unit.protocol),
-            task: sanitizeForModel(unit.task),
-            body: sanitizeForModel(unit.body),
-            renderedContent: sanitizeForModel(rendered.content),
-          })}\n</CANDIDATE_JSON>`,
-        options: noToolQueryOptions({
-          abortController: verificationController,
-          systemPrompt: SOURCE_SUPPORT_SYSTEM,
-          outputFormat: { type: "json_schema", schema: SOURCE_SUPPORT_SCHEMA },
-          thinking: { type: "disabled" },
-          canUseTool: async () => ({
-            behavior: "deny" as const,
-            message: "来源核验阶段不使用工具",
-          }),
-          maxTurns: 2,
-        }),
-      }) as never,
-      "promote-compose"
-    )
-  ).finally(() => verificationController.abort())
+  const verification = await runModelTask({
+    site: "promote-compose",
+    systemPrompt: SOURCE_SUPPORT_SYSTEM,
+    prompt:
+      `<SOURCE_JSON>\n${reflectionBlock}\n</SOURCE_JSON>\n\n` +
+      `<CANDIDATE_JSON>\n${JSON.stringify({
+        product: sanitizeForModel(unit.product),
+        protocol: sanitizeForModel(unit.protocol),
+        task: sanitizeForModel(unit.task),
+        body: sanitizeForModel(unit.body),
+        renderedContent: sanitizeForModel(rendered.content),
+      })}\n</CANDIDATE_JSON>`,
+    timeoutMs: deps.queryTimeoutMs,
+    queryFn: deps.queryFn,
+    outputFormat: { type: "json_schema", schema: SOURCE_SUPPORT_SCHEMA },
+    abortController: verificationController,
+  }).finally(() => verificationController.abort())
   const support = pickObjectFieldDual(
     verification.structuredOutput,
     verification.text,

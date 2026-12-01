@@ -16,14 +16,12 @@ import {
   MAX_MERGE_CHUNKS,
   type ComposeDoc,
 } from "./promote-compose"
-import { noToolQueryOptions } from "../../model/query-options"
-import { drainQuery } from "../../model/drain"
+import { runModelTask } from "../../model/model-task"
 import { pickArrayFieldDual, previewJsonPayload } from "../../model/json-output"
 import { sanitizeForModel } from "../../model/sanitize-input"
 import {
   DEFAULT_EMBED_TIMEOUT_MS,
   DEFAULT_QUERY_TIMEOUT_MS,
-  withTimeout,
   withTimeoutFn,
 } from "../../model/timeout"
 import type { ChatRef } from "../../core/chat/enabled-chats"
@@ -513,29 +511,18 @@ async function runPromoteUnlocked(
         .join("\n")
       const prompt = `<AUTHORITATIVE_DOCS_JSONL>\n${baseBlock}\n</AUTHORITATIVE_DOCS_JSONL>\n\n<CANDIDATE_REFLECTIONS_JSONL>\n${candBlock}\n</CANDIDATE_REFLECTIONS_JSONL>\n\n任务:按系统规则逐条决策并返回结构化结果。`
       const controller = new AbortController()
-      const { text: out, structuredOutput } = await withTimeout(
-        d.queryTimeoutMs,
-        drainQuery(
-          d.queryFn({
-            prompt,
-            options: noToolQueryOptions({
-              abortController: controller,
-              systemPrompt: PROMOTE_SYSTEM,
-              outputFormat: {
-                type: "json_schema",
-                schema: PROMOTE_OUTPUT_SCHEMA,
-              },
-              thinking: { type: "disabled" },
-              canUseTool: async () => ({
-                behavior: "deny" as const,
-                message: "升格阶段不使用工具",
-              }),
-              maxTurns: 2,
-            }) as never,
-          }),
-          "promote"
-        )
-      ).finally(() => controller.abort())
+      const { text: out, structuredOutput } = await runModelTask({
+        site: "promote",
+        systemPrompt: PROMOTE_SYSTEM,
+        prompt,
+        timeoutMs: d.queryTimeoutMs,
+        queryFn: d.queryFn,
+        outputFormat: {
+          type: "json_schema",
+          schema: PROMOTE_OUTPUT_SCHEMA,
+        },
+        abortController: controller,
+      }).finally(() => controller.abort())
       const decisions = decisionsFromPayload(structuredOutput, out)
       if (!decisions) {
         logger.log(

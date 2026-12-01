@@ -1,6 +1,5 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
-import { noToolQueryOptions } from "../model/query-options"
-import { drainQuery } from "../model/drain"
+import { runModelTask } from "../model/model-task"
 import {
   UNTRUSTED_USER_BEGIN,
   UNTRUSTED_USER_END,
@@ -84,25 +83,13 @@ export function makeIntentClassifier(
   return async (text: string): Promise<Intent> => {
     if (!text.trim()) return "normal"
     try {
-      const { text: out } = await drainQuery(
-        queryFn({
-          prompt: wrapUntrustedUserText(text),
-          options: noToolQueryOptions({
-            systemPrompt,
-            // maxTurns:1 的 JSON 分类任务,思考纯浪费(延迟+输出 token+计费推理)。
-            // 单次覆盖 settings.json 的全局 alwaysThinkingEnabled。
-            thinking: { type: "disabled" },
-            canUseTool: async () => ({
-              behavior: "deny" as const,
-              message: "分类阶段不使用工具",
-            }),
-            // maxTurns:2 而非 1:模型偶发首轮吐 tool_use,deny 回消息须第 2 轮消费才出文本;
-            // maxTurns:1 下 SDK 直接 reject「Reached maximum number of turns」误判为错误。
-            maxTurns: 2,
-          }) as never,
-        }),
-        "intent"
-      )
+      const { text: out } = await runModelTask({
+        site: "intent",
+        systemPrompt,
+        prompt: wrapUntrustedUserText(text),
+        timeoutMs: 0,
+        queryFn,
+      })
       return parseIntent(out)
     } catch {
       return "normal"
