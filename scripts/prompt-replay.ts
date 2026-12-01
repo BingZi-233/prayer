@@ -85,7 +85,7 @@ const {
 } = await import("../lib/knowledge/kb-prefetch.ts")
 const { consumeAssistantContent, finalAssistantText } =
   await import("../lib/model/final-text.ts")
-const { isToolAllowed, denyMessage } =
+const { configuredToolAllowlist, toolDecision } =
   await import("../lib/model/tool-policy.ts")
 
 const PROD_CONFIG_DIR = resolve("./data/claude-config")
@@ -662,12 +662,12 @@ async function runOnce(
           toolName: string,
           input: Record<string, unknown>
         ) => {
-          if (isToolAllowed(toolName, input)) {
-            bumpTool(records, toolName, "allow")
+          const decision = toolDecision(toolName, configuredToolAllowlist())
+          bumpTool(records, toolName, decision.behavior)
+          if (decision.behavior === "allow") {
             return { behavior: "allow" as const, updatedInput: input }
           }
-          bumpTool(records, toolName, "deny")
-          return { behavior: "deny" as const, message: denyMessage(toolName) }
+          return decision
         },
       }) as Options,
     })

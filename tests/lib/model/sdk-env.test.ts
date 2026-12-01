@@ -1,5 +1,6 @@
+import { resolve } from "node:path"
 import { describe, it, expect } from "vitest"
-import { sdkEnv } from "@/lib/model/sdk-env"
+import { mcpChildEnv, sdkEnv } from "@/lib/model/sdk-env"
 
 describe("sdkEnv", () => {
   it("剥掉所有 ANTHROPIC_* 让 settings.json 的 env 接管", () => {
@@ -22,5 +23,42 @@ describe("sdkEnv", () => {
   it("丢弃 undefined 值", () => {
     const out = sdkEnv({ A: "1", B: undefined })
     expect(out).toEqual({ A: "1" })
+  })
+})
+
+describe("mcpChildEnv", () => {
+  it("绝对化配置目录,保留 SQLite URI/内存库形态", () => {
+    expect(
+      mcpChildEnv({ claudeConfigDir: "/abs/cfg", dbPath: ":memory:" })
+    ).toEqual({
+      CLAUDE_CONFIG_DIR: "/abs/cfg",
+      DB_PATH: ":memory:",
+    })
+    expect(
+      mcpChildEnv({ claudeConfigDir: "rel/cfg", dbPath: "./data/agent.db" })
+    ).toEqual({
+      CLAUDE_CONFIG_DIR: resolve("rel/cfg"),
+      DB_PATH: resolve("./data/agent.db"),
+    })
+  })
+
+  it("纯函数:不写 process.env", () => {
+    const prevDir = process.env.CLAUDE_CONFIG_DIR
+    const prevDb = process.env.DB_PATH
+    process.env.CLAUDE_CONFIG_DIR = "/caller/config"
+    process.env.DB_PATH = "/caller/db.sqlite"
+    try {
+      mcpChildEnv({
+        claudeConfigDir: "/probe/config",
+        dbPath: ":memory:",
+      })
+      expect(process.env.CLAUDE_CONFIG_DIR).toBe("/caller/config")
+      expect(process.env.DB_PATH).toBe("/caller/db.sqlite")
+    } finally {
+      if (prevDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+      else process.env.CLAUDE_CONFIG_DIR = prevDir
+      if (prevDb === undefined) delete process.env.DB_PATH
+      else process.env.DB_PATH = prevDb
+    }
   })
 })

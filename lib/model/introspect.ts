@@ -1,4 +1,3 @@
-import { resolve } from "path"
 import {
   query as sdkQuery,
   type SDKMessage,
@@ -6,8 +5,7 @@ import {
 import type { AppConfig } from "../core/config-store"
 import { redactDiagnostic } from "../core/log-context"
 import { configuredToolAllowlist, isToolAllowed } from "./tool-policy"
-import { sdkEnv } from "./sdk-env"
-import { canonicalDbPath } from "../core/db/path"
+import { mcpChildEnv, sdkEnv } from "./sdk-env"
 
 interface CapabilityTool {
   name: string
@@ -184,11 +182,9 @@ async function probeUncached(
   // 绝对化配置目录与 DB 路径,防 cwd 漂移(与 runtime.start 一致),但只放进
   // 本次 query 的 env 快照。探针可与 config PUT/reconfigure 并发;写全局
   // process.env 会让另一请求按本次探测配置打开错误的 DB/插件目录。
-  // DB_PATH 供 cs 插件 MCP 子进程(plugins/cs/scripts/cs-mcp.ts)继承打开知识库。
   const probeEnv = {
     ...process.env,
-    CLAUDE_CONFIG_DIR: resolve(cfg.claudeConfigDir),
-    DB_PATH: canonicalDbPath(cfg.dbPath),
+    ...mcpChildEnv(cfg),
   }
 
   const abortController = new AbortController()

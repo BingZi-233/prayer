@@ -5,6 +5,7 @@
 // 同样是 globalThis 单例 + 可选 SQLite 日表持久化。
 
 import type { Repo } from "../../core/db/repo"
+import { CS_KB_TOOL_ID, mcpToolSuffix } from "../tool-policy"
 
 /** 总 run 数特殊行:覆盖率的分母 */
 export const RUN_TOTAL_TOOL = "__run__"
@@ -103,7 +104,7 @@ export interface KbCoverage {
   ratio: number
 }
 
-const KB_SEARCH_SUFFIX = "__kb_search"
+const KB_SEARCH_SUFFIX = mcpToolSuffix(CS_KB_TOOL_ID)
 
 /** 知识库覆盖率:有依据的 run 数 / 总 run 数 */
 export function kbCoverage(

@@ -3,9 +3,8 @@ import { emitErrorSafely } from "../../core/bus"
 import { logger } from "../../core/logger"
 import { errorMessage } from "../../core/log-context"
 import type { Repo } from "../../core/db/repo"
-import { DEFAULT_QUERY_TIMEOUT_MS, withTimeout } from "../../model/timeout"
-import { noToolQueryOptions } from "../../model/query-options"
-import { drainQuery } from "../../model/drain"
+import { DEFAULT_QUERY_TIMEOUT_MS } from "../../model/timeout"
+import { runModelTask } from "../../model/model-task"
 import { pickArrayFieldDual, previewJsonPayload } from "../../model/json-output"
 import { textNearlySame } from "../../knowledge/reflection/poller"
 import {
@@ -222,26 +221,14 @@ async function scanOnce(d: Resolved): Promise<void> {
         .join("\n")
       const prompt = `<EXISTING_TOPICS_JSONL>\n${topicBlock}\n</EXISTING_TOPICS_JSONL>\n\n<MESSAGES_JSONL>\n${qBlock}\n</MESSAGES_JSONL>\n\n任务:按系统规则归类并返回结构化结果。`
 
-      const { text: out, structuredOutput } = await withTimeout(
-        d.queryTimeoutMs,
-        drainQuery(
-          d.queryFn({
-            prompt,
-            options: noToolQueryOptions({
-              systemPrompt: buildTopicSystem(d.brand),
-              // 仍挂 schema:StructuredOutput 成功时形状更稳;失败则文本兜底
-              outputFormat: { type: "json_schema", schema: TOPIC_SCHEMA },
-              thinking: { type: "disabled" },
-              canUseTool: async () => ({
-                behavior: "deny" as const,
-                message: "归类阶段不使用工具",
-              }),
-              maxTurns: 2,
-            }) as never,
-          }),
-          "topic"
-        )
-      )
+      const { text: out, structuredOutput } = await runModelTask({
+        site: "topic",
+        systemPrompt: buildTopicSystem(d.brand),
+        prompt,
+        timeoutMs: d.queryTimeoutMs,
+        queryFn: d.queryFn,
+        outputFormat: { type: "json_schema", schema: TOPIC_SCHEMA },
+      })
 
       // structured 优先 + 文本 JSON 兜底;皆无则本会话不推进,下轮重试
       const classified = classifyItems(

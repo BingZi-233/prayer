@@ -9,16 +9,32 @@ import type { Repo } from "../../core/db/repo"
 // 调用点标识:与各个 query() 站点一一对应(introspect 不产生模型调用,不计)
 // promote(阶段一评审,每轮一次批调用)与 promote-compose(阶段二成文,每条一次)
 // 分开计:阶段二每轮最多 maxPerRun 次,混在一起看不出升格成本的真实构成。
-export type UsageSite =
-  | "agent"
-  | "intent"
-  | "answerability"
-  | "reflect"
-  | "compact" // 历史站点,整理环节已删除,保留以显示历史用量
-  | "promote"
-  | "promote-compose"
-  | "topic"
-  | "legacy-split" // 历史站点,拆分脚本已删除,保留以显示历史用量
+// 顺序即后台用量页展示顺序;compact / legacy-split 为历史站点,仅展示。
+export const USAGE_SITE_ORDER = [
+  "agent",
+  "intent",
+  "answerability",
+  "reflect",
+  "compact",
+  "promote",
+  "promote-compose",
+  "topic",
+  "legacy-split",
+] as const
+
+export type UsageSite = (typeof USAGE_SITE_ORDER)[number]
+
+export const USAGE_SITE_LABEL: Record<UsageSite, string> = {
+  agent: "主客服",
+  intent: "意图分类",
+  answerability: "可答判定",
+  reflect: "反思沉淀",
+  compact: "反思压缩",
+  promote: "升格评审",
+  "promote-compose": "升格成文",
+  topic: "问题归类",
+  "legacy-split": "存量拆分",
+}
 
 // 单次调用从 SDK result 消息提取的增量
 export interface UsageDelta {

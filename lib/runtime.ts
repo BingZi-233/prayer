@@ -1,4 +1,3 @@
-import { resolve } from "path"
 import { bus, emitErrorSafely } from "./core/bus"
 import { logger } from "./core/logger"
 import type { AppConfig } from "./core/config-store"
@@ -7,13 +6,13 @@ import type { Agent } from "./conversation/agent"
 import type { AssembleDeps } from "./conversation/assemble"
 import { bindUsagePersistence } from "./model/stats/usage"
 import { bindToolStatsPersistence } from "./model/stats/tool"
+import { mcpChildEnv } from "./model/sdk-env"
 import type { Channel, ChannelId, ChannelStatus } from "./core/chat/types"
 import { ChannelRegistry } from "./channels/registry"
 import { createChannels } from "./channels/factory"
 import { resolveRuntimeChatConfig } from "./core/chat/enabled-chats"
 import { resolveBrand } from "./core/brand"
 import { redactSensitive } from "./core/log-context"
-import { canonicalDbPath } from "./core/db/path"
 
 export type RuntimeState =
   "stopped" | "starting" | "running" | "degraded" | "error"
@@ -259,9 +258,10 @@ export class RuntimeManager {
     this.failureRequiredChannels = []
     try {
       // 绝对化:CLI 子进程可能以不同 cwd 解析相对路径,绝对路径确保稳定命中配置目录
-      process.env.CLAUDE_CONFIG_DIR = resolve(cfg.claudeConfigDir)
+      const childEnv = mcpChildEnv(cfg)
+      process.env.CLAUDE_CONFIG_DIR = childEnv.CLAUDE_CONFIG_DIR
       // DB_PATH 供 cs 插件 MCP 子进程(plugins/cs/scripts/cs-mcp.ts)继承打开知识库(只读)
-      process.env.DB_PATH = canonicalDbPath(cfg.dbPath)
+      process.env.DB_PATH = childEnv.DB_PATH
       const db = builders.openDb(cfg.dbPath)
       const repo = builders.makeRepo(db)
       const agent = builders.makeAgent(cfg, repo)

@@ -1,8 +1,40 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { usageStats, cacheHitRatio } from "@/lib/model/stats/usage"
+import {
+  usageStats,
+  cacheHitRatio,
+  USAGE_SITE_ORDER,
+  USAGE_SITE_LABEL,
+} from "@/lib/model/stats/usage"
 import { drainQuery, usageFromResult } from "@/lib/model/drain"
 
 beforeEach(() => usageStats.reset())
+
+describe("UsageSite 展示契约", () => {
+  it("保留 compact / legacy-split 历史键,文案与顺序不变", () => {
+    expect([...USAGE_SITE_ORDER]).toEqual([
+      "agent",
+      "intent",
+      "answerability",
+      "reflect",
+      "compact",
+      "promote",
+      "promote-compose",
+      "topic",
+      "legacy-split",
+    ])
+    expect(USAGE_SITE_LABEL).toEqual({
+      agent: "主客服",
+      intent: "意图分类",
+      answerability: "可答判定",
+      reflect: "反思沉淀",
+      compact: "反思压缩",
+      promote: "升格评审",
+      "promote-compose": "升格成文",
+      topic: "问题归类",
+      "legacy-split": "存量拆分",
+    })
+  })
+})
 
 describe("usageStats", () => {
   it("record 累加、按站点分组、snapshot 深拷贝", () => {

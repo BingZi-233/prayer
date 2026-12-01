@@ -4,8 +4,7 @@ import { logger } from "../../core/logger"
 import { errorMessage } from "../../core/log-context"
 import type { Repo, KbHit } from "../../core/db/repo"
 import { embed as defaultEmbed } from "../../model/embed"
-import { noToolQueryOptions } from "../../model/query-options"
-import { drainQuery } from "../../model/drain"
+import { runModelTask } from "../../model/model-task"
 import { pickArrayFieldDual, previewJsonPayload } from "../../model/json-output"
 import {
   isNewSensitiveError,
@@ -14,7 +13,6 @@ import {
 import {
   DEFAULT_EMBED_TIMEOUT_MS,
   DEFAULT_QUERY_TIMEOUT_MS,
-  withTimeout,
   withTimeoutFn,
 } from "../../model/timeout"
 import type { ChannelId } from "../../core/chat/types"
@@ -362,30 +360,17 @@ async function scanOnce(d: Resolved): Promise<void> {
               .join("\n")
           : ""
       const prompt = `沉降时间区间:(${cursor}, ${until}]\n\n<EXISTING_KNOWLEDGE_JSONL>\n${kbBlock}\n</EXISTING_KNOWLEDGE_JSONL>\n\n<CHAT_RECORDS_JSONL>\n${transcript}\n</CHAT_RECORDS_JSONL>\n\n任务:按系统规则评估并返回结构化结果。`
-      const { text: out, structuredOutput } = await withTimeout(
-        d.queryTimeoutMs,
-        drainQuery(
-          d.queryFn({
-            prompt,
-            options: noToolQueryOptions({
-              systemPrompt: REFLECT_SYSTEM,
-              outputFormat: {
-                type: "json_schema",
-                schema: REFLECT_OUTPUT_SCHEMA,
-              },
-              // JSON 抽取任务,关思考省成本/延迟;单次覆盖全局 alwaysThinkingEnabled
-              thinking: { type: "disabled" },
-              canUseTool: async () => ({
-                behavior: "deny" as const,
-                message: "反思阶段不使用工具",
-              }),
-              // maxTurns:2:StructuredOutput 强制路径可能占一轮;schema 重试再占一轮
-              maxTurns: 2,
-            }) as never,
-          }),
-          "reflect"
-        )
-      )
+      const { text: out, structuredOutput } = await runModelTask({
+        site: "reflect",
+        systemPrompt: REFLECT_SYSTEM,
+        prompt,
+        timeoutMs: d.queryTimeoutMs,
+        queryFn: d.queryFn,
+        outputFormat: {
+          type: "json_schema",
+          schema: REFLECT_OUTPUT_SCHEMA,
+        },
+      })
       const items = itemsFromStructured(structuredOutput, out)
       if (items === null) {
         // 双源皆无 → 本会话不推进,下轮重试

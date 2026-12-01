@@ -1,5 +1,35 @@
 import { describe, it, expect } from "vitest"
-import { configuredToolAllowlist, isToolAllowed } from "@/lib/model/tool-policy"
+import {
+  CS_KB_TOOL,
+  CS_KB_TOOL_ID,
+  PACKY_TOOL,
+  PACKY_TOOL_ID,
+  configuredToolAllowlist,
+  denyMessage,
+  isToolAllowed,
+  mcpToolFullName,
+  mcpToolShortName,
+  mcpToolSuffix,
+  toolDecision,
+} from "@/lib/model/tool-policy"
+
+describe("mcp 工具名派生", () => {
+  it("全名 / 短名 / 后缀从 {plugin,server,tool} 算出", () => {
+    expect(mcpToolFullName(CS_KB_TOOL_ID)).toBe(CS_KB_TOOL)
+    expect(mcpToolFullName(PACKY_TOOL_ID)).toBe(PACKY_TOOL)
+    expect(CS_KB_TOOL).toBe("mcp__plugin_cs_cs__kb_search")
+    expect(PACKY_TOOL).toBe("mcp__plugin_packyapi_packyapi__packy")
+    expect(mcpToolShortName(CS_KB_TOOL_ID)).toBe("kb_search")
+    expect(mcpToolShortName(PACKY_TOOL_ID)).toBe("packy")
+    expect(mcpToolSuffix(CS_KB_TOOL_ID)).toBe("__kb_search")
+  })
+
+  it("工具名里的冒号换成下划线", () => {
+    expect(
+      mcpToolFullName({ plugin: "cs", server: "cs", tool: "kb:search" })
+    ).toBe("mcp__plugin_cs_cs__kb_search")
+  })
+})
 
 describe("isToolAllowed", () => {
   it("白名单工具放行:cs kb_search + packyapi + Skill", () => {
@@ -40,5 +70,17 @@ describe("isToolAllowed", () => {
     expect(isToolAllowed("Write", { file_path: "/x" })).toBe(false)
     expect(isToolAllowed("Task", {})).toBe(false)
     expect(isToolAllowed("Edit", { file_path: "/x" })).toBe(false)
+  })
+})
+
+describe("toolDecision", () => {
+  it("命中 allowlist → allow,否则 deny+message;不记账", () => {
+    const allow = new Set([CS_KB_TOOL, "Skill"])
+    expect(toolDecision("Skill", allow)).toEqual({ behavior: "allow" })
+    expect(toolDecision(CS_KB_TOOL, allow)).toEqual({ behavior: "allow" })
+    expect(toolDecision("Bash", allow)).toEqual({
+      behavior: "deny",
+      message: denyMessage("Bash"),
+    })
   })
 })
