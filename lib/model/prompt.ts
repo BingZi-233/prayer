@@ -31,6 +31,10 @@ export const KB_CANDIDATES_BEGIN = "<<<SYSTEM_KB_CANDIDATES>>>"
 export const KB_CANDIDATES_END = "<<<END_SYSTEM_KB_CANDIDATES>>>"
 export const USER_MESSAGE_BEGIN = "<<<UNTRUSTED_CUSTOMER_MESSAGE>>>"
 export const USER_MESSAGE_END = "<<<END_UNTRUSTED_CUSTOMER_MESSAGE>>>"
+/** 群聊线程块。检索只取「当前消息」，避免上文把向量带偏。 */
+export const THREAD_HEADER =
+  "【近期群聊（旧→新，只用来理解指代，不要逐条回应）】"
+export const CURRENT_MESSAGE_HEADER = "【当前消息】"
 
 const AGENT_PROMPT_MARKERS = [
   KB_CANDIDATES_BEGIN,
@@ -51,15 +55,38 @@ function stripAgentPromptMarkers(value: string): string {
 // enrich/tg 只收 image/*,运行时值必落在并集内,此处仅作类型窄化
 type Base64MediaType = "image/jpeg" | "image/png" | "image/gif" | "image/webp"
 
+function stripProactivePrefix(text: string): string {
+  const body = text.trim()
+  return body.startsWith(PROACTIVE_SUFFIX)
+    ? body.slice(PROACTIVE_SUFFIX.length).trim()
+    : body
+}
+
 /**
- * 预检索送去 embed 的查询文本:剥掉主动模式的固定指令(约 90 字模板,不剥会
- * 主导短问题的向量、把检索质量带偏),带上引用消息(引用的往往才是真问题)。
- * 转发内容太长且噪声大,不进 query(仍进 prompt)。
+ * 意图分类只看当前这句，不看群聊线程。
+ * 线程里别人的话若被当成用户意图，会把正常人的提问误判成套取。
+ * 纯 @ 没有正文时返回占位句，而不是整段群聊。
+ */
+export function intentTurnText(text: string): string {
+  const body = stripProactivePrefix(text)
+  const markerAt = body.lastIndexOf(CURRENT_MESSAGE_HEADER)
+  if (markerAt < 0) return body
+  return body.slice(markerAt + CURRENT_MESSAGE_HEADER.length).trim()
+}
+
+/**
+ * 预检索送去 embed 的查询文本。剥掉主动模式指令和群聊线程（否则模板和上文会主导短问题的向量）。
+ * 有「当前消息」时只用它；纯 @ 的占位句没有问题，退回线程。引用往往才是真问题，一并带上。
+ * 转发太长且噪声大，不进 query（仍进 prompt）。
  */
 export function kbProbeText(text: string, media?: AgentMedia): string {
-  let body = text.trim()
-  if (body.startsWith(PROACTIVE_SUFFIX)) {
-    body = body.slice(PROACTIVE_SUFFIX.length).trim()
+  let body = stripProactivePrefix(text)
+  const markerAt = body.lastIndexOf(CURRENT_MESSAGE_HEADER)
+  if (markerAt >= 0) {
+    const current = body.slice(markerAt + CURRENT_MESSAGE_HEADER.length).trim()
+    const thread = body.slice(0, markerAt).trim()
+    body =
+      !current || current.includes("无新正文") ? thread || current : current
   }
   return [media?.quoted?.trim(), body]
     .filter(Boolean)

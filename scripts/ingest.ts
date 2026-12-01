@@ -47,13 +47,17 @@ export async function runIngest(
   return withIngestLock(async () => {
     // 递归子目录;文件标识用相对 posix 路径(如 faq/退款.md),便于区分同名文件。
     // isFile 过滤:目录名恰好以 .md/.txt 结尾时 readFileSync 会抛 EISDIR 中断整轮
-    const root = resolve(dir)
+    // `dir` is a runtime boundary (normally `docs/kb`). Do not let
+    // Turbopack treat the whole project as a possible filesystem dependency.
+    const root = resolve(/* turbopackIgnore: true */ dir)
     const rootStat = lstatSync(root)
     // A symlink (or a non-directory) root is not a trustworthy discovery
     // boundary.  Return an empty result while deliberately skipping prune.
     if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return []
     let unsafeDiscovery = false
-    const files = readdirSync(root, { recursive: true })
+    const files = readdirSync(/* turbopackIgnore: true */ root, {
+      recursive: true,
+    })
       .map((f) => String(f).split(sep).join("/"))
       .filter((f) => {
         if (!isKbIngestibleRelPath(f)) return false
@@ -65,7 +69,7 @@ export async function runIngest(
           unsafeDiscovery = true
           return false
         }
-        if (!isRegularFile(join(root, f))) {
+        if (!isRegularFile(join(/* turbopackIgnore: true */ root, f))) {
           unsafeDiscovery = true
           return false
         }
@@ -82,7 +86,7 @@ export async function runIngest(
       // the final-component symlink race and keeps an unexpectedly large file
       // from being buffered into the ingest process.
       const read = readKbFileBoundedNoFollow(
-        join(root, f),
+        join(/* turbopackIgnore: true */ root, f),
         MAX_KB_FILE_BYTES
       )
       if (read === null) {

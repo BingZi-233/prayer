@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Check, X, FileUp } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { RelativeTime } from "@/components/relative-time"
 import { ItemCard } from "@/components/admin/item-card"
 import { reviewBadge, reviewNoteLine } from "./review-label"
@@ -14,11 +15,17 @@ import type { Entry, EntryDetail } from "./types"
 export function EntryRow({
   e,
   acting,
+  batchActing,
+  selected,
+  onSelect,
   onAct,
   groupName,
 }: {
   e: Entry
   acting: number | null
+  batchActing: "approve" | "reject" | null
+  selected: boolean
+  onSelect: (checked: boolean) => void
   onAct: (id: number, action: "approve" | "reject" | "promote") => void
   groupName: (id: number) => string
 }) {
@@ -30,6 +37,15 @@ export function EntryRow({
   const hasSource = Boolean(e.question || e.answer)
   const st = e.status ?? "approved"
   const badge = reviewBadge(e)
+  const selectable = st === "pending"
+  const groupLabel =
+    e.groupId != null && e.groupId !== 0
+      ? groupName(e.groupId)
+      : e.chatId === "0"
+        ? "全局"
+        : e.chatId
+          ? `${e.channel ? `${e.channel} ` : ""}${e.chatId}`
+          : "全局"
   // 详情接口与列表同源,展开后以详情为准(列表是 3s 轮询,可能已更新)
   const noteLine = reviewNoteLine(detail ?? e)
 
@@ -54,9 +70,15 @@ export function EntryRow({
     <ItemCard
       meta={
         <>
-          {e.groupId != null && e.groupId !== 0 ? (
-            <Badge variant="secondary">{groupName(e.groupId)}</Badge>
+          {selectable ? (
+            <Checkbox
+              checked={selected}
+              disabled={acting != null || batchActing != null}
+              onCheckedChange={(checked) => onSelect(Boolean(checked))}
+              aria-label={`选择反思条目 ${e.id}`}
+            />
           ) : null}
+          <Badge variant="secondary">群 {groupLabel}</Badge>
           {st === "rejected" ? (
             <Badge variant="destructive">已驳回</Badge>
           ) : st === "promoted" ? (
@@ -71,13 +93,16 @@ export function EntryRow({
               {badge.text}
             </Badge>
           ) : null}
-          <RelativeTime ts={e.ts} />
+          <span className="inline-flex items-center gap-1">
+            <span className="text-muted-foreground">时间</span>
+            <RelativeTime ts={e.ts} />
+          </span>
           <span className="ml-auto flex gap-1">
             {st !== "approved" && st !== "promoted" && (
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={acting === e.id}
+                disabled={acting != null || batchActing != null}
                 onClick={() => onAct(e.id, "approve")}
                 title={st === "pending" ? "审核入库" : "恢复入库"}
                 aria-label={st === "pending" ? "审核入库" : "恢复入库"}
@@ -89,7 +114,7 @@ export function EntryRow({
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={acting === e.id}
+                disabled={acting != null || batchActing != null}
                 onClick={() => onAct(e.id, "reject")}
                 title="驳回"
                 aria-label="驳回"
@@ -101,7 +126,7 @@ export function EntryRow({
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={acting === e.id}
+                disabled={acting != null || batchActing != null}
                 onClick={() => onAct(e.id, "promote")}
                 title="升格为正式文档"
                 aria-label="升格为正式文档"
@@ -113,10 +138,21 @@ export function EntryRow({
         </>
       }
     >
-      <p className="text-sm whitespace-pre-wrap">
-        {e.content}
-        {truncated ? "…" : ""}
-      </p>
+      <div className="flex flex-col gap-1 text-sm">
+        <p className="line-clamp-2 whitespace-pre-wrap">
+          <span className="font-medium text-muted-foreground">问 → </span>
+          {e.question?.trim() || "—"}
+        </p>
+        <p className="line-clamp-2 whitespace-pre-wrap">
+          <span className="font-medium text-muted-foreground">答 → </span>
+          {e.answer?.trim() || "—"}
+        </p>
+        <p className="line-clamp-2 whitespace-pre-wrap">
+          <span className="font-medium text-muted-foreground">提炼 → </span>
+          {e.content}
+          {truncated ? "…" : ""}
+        </p>
+      </div>
       {(hasSource || truncated || noteLine) && (
         <details
           className="mt-2"

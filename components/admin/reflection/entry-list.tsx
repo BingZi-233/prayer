@@ -7,11 +7,17 @@ import { EntryRow } from "./entry-row"
 export function EntryList({
   entries,
   acting,
+  batchActing,
+  selectedIds,
+  onSelect,
   onAct,
   groupName,
 }: {
   entries: Entry[]
   acting: number | null
+  batchActing: "approve" | "reject" | null
+  selectedIds: ReadonlySet<number>
+  onSelect: (id: number, checked: boolean) => void
   onAct: (id: number, action: "approve" | "reject" | "promote") => void
   groupName: (id: number) => string
 }) {
@@ -22,7 +28,15 @@ export function EntryList({
       gap={8}
       className="h-[400px] pr-3"
       renderItem={(e) => (
-        <EntryRow e={e} acting={acting} onAct={onAct} groupName={groupName} />
+        <EntryRow
+          e={e}
+          acting={acting}
+          batchActing={batchActing}
+          selected={selectedIds.has(e.id)}
+          onSelect={(checked) => onSelect(e.id, checked)}
+          onAct={onAct}
+          groupName={groupName}
+        />
       )}
     />
   )

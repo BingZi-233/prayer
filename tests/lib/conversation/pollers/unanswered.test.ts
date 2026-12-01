@@ -196,6 +196,75 @@ describe("unanswered poller runScan", () => {
     expect(repo.sessionUpdatedAt("qq:100:200")).toBeUndefined()
   })
 
+  it("追问带上群管、客服上一句和此人更早的话", async () => {
+    repo.setGroupProactiveCursor("qq", "100", NOW - 12_000)
+    seed(100, 200, "member", "走代理一直超时", NOW - 15_000)
+    seed(100, 9, "admin", "你换热点了吗", NOW - 8_000)
+    seed(100, 200, "member", "换成热点还是这样", NOW - 5_000)
+    const id = repo.insertProactiveReply(
+      "qq",
+      "100",
+      "200",
+      "走代理一直超时",
+      "把地址改成中转",
+      { deliveryStatus: "sent" }
+    )
+    repoDb(repo)
+      .prepare("UPDATE proactive_replies SET created_at = ? WHERE id = ?")
+      .run(NOW - 14_000, id)
+    const seen: string[] = []
+    let prompt = ""
+    const agent = {
+      run: vi.fn(async (text: string) => {
+        prompt = text
+        return {
+          text: "按热点再查",
+          sessionId: "sess-x",
+          status: "success" as const,
+        }
+      }),
+    }
+    await runScan(
+      base({
+        agent: agent as never,
+        classify: async (text: string) => {
+          seen.push(text)
+          return { decision: "answerable" as const }
+        },
+      })
+    )
+    expect(prompt).toContain("该用户: 走代理一直超时")
+    expect(prompt).toContain("群管: 你换热点了吗")
+    expect(prompt).toContain("客服: 把地址改成中转")
+    expect(prompt).toContain("【当前消息】\n换成热点还是这样")
+    expect(prompt.match(/换成热点还是这样/g)).toHaveLength(1)
+    expect(seen[0]).toContain("客服: 把地址改成中转")
+    expect(seen[0]).toContain("【当前消息】")
+  })
+
+  it("同一 band 内 用户→群管→用户 保持时间顺序，只把最后一句当当前消息", async () => {
+    repo.setGroupProactiveCursor("qq", "100", NOW - 12_000)
+    seed(100, 200, "member", "走代理一直超时", NOW - 10_000)
+    seed(100, 9, "admin", "你换热点了吗", NOW - 8_000)
+    seed(100, 200, "member", "换成热点还是这样", NOW - 5_000)
+    let prompt = ""
+    const agent = {
+      run: vi.fn(async (text: string) => {
+        prompt = text
+        return { text: "再查", sessionId: "s", status: "success" as const }
+      }),
+    }
+    await runScan(base({ agent: agent as never }))
+    const user1 = prompt.indexOf("该用户: 走代理一直超时")
+    const admin = prompt.indexOf("群管: 你换热点了吗")
+    const current = prompt.indexOf("【当前消息】\n换成热点还是这样")
+    expect(user1).toBeGreaterThan(-1)
+    expect(admin).toBeGreaterThan(user1)
+    expect(current).toBeGreaterThan(admin)
+    expect(prompt.match(/走代理一直超时/g)).toHaveLength(1)
+    expect(prompt.match(/换成热点还是这样/g)).toHaveLength(1)
+  })
+
   it("主动路径不 resume 已有主会话(防哨兵污染 transcript)", async () => {
     repo.setGroupProactiveCursor("qq", "100", 1)
     seed(100, 200, "member", "价格?", NOW - 5000)

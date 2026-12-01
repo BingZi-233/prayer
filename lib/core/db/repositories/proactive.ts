@@ -39,13 +39,26 @@ export class ProactiveRepository {
     userId: string,
     question: string,
     answer: string,
-    opts: { deliveryKey?: string; deliveryStatus?: string; deliveryExpected?: number } = {}
+    opts: {
+      deliveryKey?: string
+      deliveryStatus?: string
+      deliveryExpected?: number
+    } = {}
   ): number {
     const info = this.sql
       .prepare(
         "INSERT OR IGNORE INTO proactive_replies (channel, group_id, user_id, question, answer, delivery_key, delivery_status, delivery_expected) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
       )
-      .run(channel, chatId, userId, question, answer, opts.deliveryKey ?? null, opts.deliveryStatus ?? "sent", opts.deliveryExpected ?? null)
+      .run(
+        channel,
+        chatId,
+        userId,
+        question,
+        answer,
+        opts.deliveryKey ?? null,
+        opts.deliveryStatus ?? "sent",
+        opts.deliveryExpected ?? null
+      )
     return Number(info.lastInsertRowid)
   }
 
@@ -69,6 +82,34 @@ export class ProactiveRepository {
       .prepare("UPDATE proactive_replies SET quality = ? WHERE id = ?")
       .run(quality, id)
     return info.changes > 0
+  }
+
+  /**
+   * 这个群在窗口内客服已经说过的话（含尚未标成 sent 的主动回复）。
+   * 失败的不取：用户没看见。升序返回，方便按时间嵌进线程。
+   */
+  recentBotReplies(
+    channel: string,
+    chatId: string,
+    sinceTs: number,
+    untilTs: number,
+    limit: number
+  ): { text: string; createdAt: number }[] {
+    if (limit <= 0) return []
+    const rows = this.sql
+      .prepare<{ answer: string; created_at: number }>(
+        `SELECT answer, created_at FROM proactive_replies
+         WHERE channel = ? AND group_id = ?
+           AND created_at > ? AND created_at <= ?
+           AND delivery_status IN ('sent', 'pending')
+           AND length(trim(answer)) > 0
+         ORDER BY created_at DESC
+         LIMIT ?`
+      )
+      .all(channel, chatId, sinceTs, untilTs, limit)
+    return rows
+      .map((r) => ({ text: r.answer, createdAt: r.created_at }))
+      .reverse()
   }
 
   // 最近主动回复(降序),监控页插话列表用
@@ -110,7 +151,9 @@ export class ProactiveRepository {
     return this.sql
       .prepare<{
         n: number
-      }>("SELECT COUNT(*) n FROM proactive_replies WHERE delivery_status = 'sent'")
+      }>(
+        "SELECT COUNT(*) n FROM proactive_replies WHERE delivery_status = 'sent'"
+      )
       .get()!.n
   }
 

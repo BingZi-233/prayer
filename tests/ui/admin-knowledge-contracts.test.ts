@@ -54,6 +54,9 @@ describe("admin knowledge page contracts", () => {
     expect(source).toContain('action: "approve" | "reject" | "promote"')
     expect(source).toContain('"/api/reflection/promote"')
     expect(source).toContain('method: "PATCH"')
+    expect(source).toContain("batchAct")
+    expect(source).toContain("pageSize")
+    expect(source).toContain("Checkbox")
   })
 
   it("keeps the ranking window switch wired to the polling url", async () => {

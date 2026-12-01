@@ -71,6 +71,29 @@ describe("orchestrator", () => {
     )
   })
 
+  it("答案记入群线程，供下一轮追问看见客服说过的话", async () => {
+    const fakeAgent = {
+      run: vi.fn(async () => ({ text: "先换官方分组", sessionId: "sid-2" })),
+    }
+    const recorded: string[] = []
+    registerOrchestrator({
+      agent: fakeAgent as unknown as Agent,
+      store: new SessionStore(repo),
+      ackEnabled: false,
+      recordBotReply: (q) => recorded.push(q.text),
+    })
+    const p = new Promise<ReplyReady>((res) => bus.once("reply.ready", res))
+    bus.emit("message.qualified", qmsg({ messageId: "78", text: "用哪个分组" }))
+    await p
+    expect(recorded).toEqual(["先换官方分组"])
+    expect(fakeAgent.run).toHaveBeenCalledWith(
+      "用哪个分组",
+      undefined,
+      expect.objectContaining({ sessionKey: SK }),
+      expect.anything()
+    )
+  })
+
   it("ACK 开启时先发收到再出答案", async () => {
     const fakeAgent = {
       run: vi.fn(async () => {

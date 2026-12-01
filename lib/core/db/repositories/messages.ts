@@ -116,6 +116,63 @@ export class MessagesRepository {
     return !!row
   }
 
+  /**
+   * 触发消息之前的群聊线程。sinceTs 通常取 max(priorSince, now-窗口)。
+   * 该用户与其他人（群管/群友/客服）各取最近若干条，热闹群挤不掉该用户的上一句。
+   * untilTs 把「当前这句之后才出现的话」留在外面；excludeMessageId 防当前消息还没提交时被自己看见。
+   * 升序返回，调用方再裁成短线程。
+   */
+  recentThreadMessages(
+    channel: string,
+    chatId: string,
+    sinceTs: number,
+    opts: {
+      userId: string
+      userLimit: number
+      otherLimit: number
+      excludeMessageId?: string
+      untilTs?: number
+    }
+  ): GroupMessage[] {
+    const userLimit = Math.max(0, opts.userLimit)
+    const otherLimit = Math.max(0, opts.otherLimit)
+    if (userLimit + otherLimit === 0) return []
+    const untilTs = opts.untilTs
+    const exclude = opts.excludeMessageId
+    const rows = this.sql
+      .prepare<GroupMessageRow>(
+        `SELECT user_id, sender_role, text, created_at FROM (
+           SELECT user_id, sender_role, text, created_at, id,
+             (user_id = ? AND (sender_role IS NULL OR sender_role != 'bot')) AS is_user,
+             ROW_NUMBER() OVER (
+               PARTITION BY (user_id = ? AND (sender_role IS NULL OR sender_role != 'bot'))
+               ORDER BY created_at DESC, id DESC
+             ) AS rn
+           FROM group_messages
+           WHERE channel = ? AND group_id = ? AND created_at > ?
+             AND (? IS NULL OR created_at <= ?)
+             AND (? IS NULL OR message_id IS NULL OR message_id != ?)
+             AND length(trim(text)) > 0
+         )
+         WHERE rn <= CASE WHEN is_user THEN ? ELSE ? END
+         ORDER BY created_at DESC, id DESC`
+      )
+      .all(
+        opts.userId,
+        opts.userId,
+        channel,
+        chatId,
+        sinceTs,
+        untilTs ?? null,
+        untilTs ?? null,
+        exclude ?? null,
+        exclude ?? null,
+        userLimit,
+        otherLimit
+      )
+    return rows.map(mapGroupMessage).reverse()
+  }
+
   // 某 chat sinceTs 之后最近 limit 条,按时间升序返回
   groupMessageWindow(
     channel: string,
@@ -135,6 +192,7 @@ export class MessagesRepository {
 
   // 反思窗口:cursor 之前最近 preLimit 条(问题上下文) + cursor 之后至 nowTs 的消息
   // (band 与后续确认,升序,上限 postLimit)。band 属 (cursor,nowTs] 的最旧端,ASC LIMIT 必留,不会被后续消息挤出。
+  // 客服自己的话（sender_role=bot）不进窗口：既避免学回上一轮的错答，也不占 limit 把真人客服挤出去。
   groupReflectionWindow(
     channel: string,
     chatId: string,
@@ -147,6 +205,7 @@ export class MessagesRepository {
       .prepare<GroupMessageRow>(
         `SELECT user_id, sender_role, text, created_at FROM group_messages
            WHERE channel = ? AND group_id = ? AND created_at <= ?
+             AND (sender_role IS NULL OR sender_role != 'bot')
            ORDER BY created_at DESC LIMIT ?`
       )
       .all(channel, chatId, cursor, preLimit)
@@ -156,6 +215,7 @@ export class MessagesRepository {
       .prepare<GroupMessageRow>(
         `SELECT user_id, sender_role, text, created_at FROM group_messages
            WHERE channel = ? AND group_id = ? AND created_at > ? AND created_at <= ?
+             AND (sender_role IS NULL OR sender_role != 'bot')
            ORDER BY created_at ASC LIMIT ?`
       )
       .all(channel, chatId, cursor, nowTs, postLimit)
@@ -178,6 +238,7 @@ export class MessagesRepository {
 
   // 某 chat (afterTs, untilTs] 内的非管理发言(member/NULL),升序。主动兜底候选原料。
   // 排除 @bot 消息:那归主链路处理,不作「无人应答」候选。
+  // 排除 sender_role=bot:那是客服自己记下的答案,不能当成待答问题。
   groupMemberMessagesBetween(
     channel: string,
     chatId: string,
@@ -188,7 +249,7 @@ export class MessagesRepository {
       .prepare<MemberMessageRow>(
         `SELECT id, user_id, text, created_at, message_id FROM group_messages
          WHERE channel = ? AND group_id = ? AND created_at > ? AND created_at <= ?
-           AND (sender_role IS NULL OR sender_role NOT IN ('owner','admin'))
+           AND (sender_role IS NULL OR sender_role NOT IN ('owner','admin','bot'))
            AND mentioned_bot = 0
          ORDER BY created_at ASC`
       )

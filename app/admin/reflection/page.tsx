@@ -1,7 +1,8 @@
 "use client"
 
-import { Brain, Sparkles } from "lucide-react"
+import { Brain, ChevronLeft, ChevronRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -29,6 +30,8 @@ const STATUS_FILTERS: { label: string; value: EntryStatus | null }[] = [
   { label: "待审", value: "pending" },
   { label: "已入库", value: "approved" },
   { label: "已驳回", value: "rejected" },
+  { label: "已升格", value: "promoted" },
+  { label: "历史", value: "history" },
 ]
 
 export default function ReflectionPage() {
@@ -43,11 +46,22 @@ export default function ReflectionPage() {
     pendingCount,
     statusFilter,
     setStatusFilter,
+    page,
+    setPage,
+    selectedIds,
+    selectedCount,
+    selectableIds,
+    allSelected,
+    selectPage,
+    selectEntry,
+    batchActing,
+    batchAct,
     willPromote,
     autoPromote,
     act,
   } = useReflectionActions()
   const { name } = useGroupNames()
+  const currentPage = d?.pagination.page ?? page
 
   return (
     <PageShell>
@@ -170,7 +184,7 @@ export default function ReflectionPage() {
       </SectionCard>
 
       <SectionCard
-        title={`知识条目${d ? ` (${d.entries.length})` : ""}`}
+        title={`知识条目${d ? ` (${d.pagination.total})` : ""}`}
         description="新沉淀的知识默认待审，审核入库后 Agent 才能检索命中；已入库的可驳回，或升格为正式文档。"
         action={
           <div className="flex flex-wrap gap-1">
@@ -199,12 +213,96 @@ export default function ReflectionPage() {
           skeleton={<Skeleton className="h-40 w-full" />}
         >
           {d && (
-            <EntryList
-              entries={d.entries}
-              acting={acting}
-              onAct={act}
-              groupName={name}
-            />
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/20 px-2 py-1.5">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox
+                    checked={allSelected}
+                    indeterminate={selectedCount > 0 && !allSelected}
+                    disabled={
+                      selectableIds.length === 0 ||
+                      batchActing != null ||
+                      acting != null
+                    }
+                    onCheckedChange={(checked) => selectPage(Boolean(checked))}
+                    aria-label="选择本页待审条目"
+                  />
+                  本页待审 {selectableIds.length} 条
+                  {selectedCount > 0 ? `，已选 ${selectedCount} 条` : ""}
+                </label>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={
+                      selectedCount === 0 ||
+                      batchActing != null ||
+                      acting != null
+                    }
+                    onClick={() => void batchAct("approve")}
+                  >
+                    {batchActing === "approve" ? "审核中…" : "批量通过"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={
+                      selectedCount === 0 ||
+                      batchActing != null ||
+                      acting != null
+                    }
+                    onClick={() => void batchAct("reject")}
+                  >
+                    {batchActing === "reject" ? "驳回中…" : "批量驳回"}
+                  </Button>
+                </div>
+              </div>
+              <EntryList
+                entries={d.entries}
+                acting={acting}
+                batchActing={batchActing}
+                selectedIds={selectedIds}
+                onSelect={selectEntry}
+                onAct={act}
+                groupName={name}
+              />
+              {d.pagination.totalPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>
+                    第 {d.pagination.page}/{d.pagination.totalPages} 页 · 共{" "}
+                    {d.pagination.total} 条
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={currentPage <= 1 || loading}
+                      onClick={() => setPage(Math.max(1, currentPage - 1))}
+                      aria-label="上一页"
+                    >
+                      <ChevronLeft data-icon="inline-start" />
+                      上一页
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        currentPage >= d.pagination.totalPages || loading
+                      }
+                      onClick={() =>
+                        setPage(
+                          Math.min(d.pagination.totalPages, currentPage + 1)
+                        )
+                      }
+                      aria-label="下一页"
+                    >
+                      下一页
+                      <ChevronRight data-icon="inline-end" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </DataState>
       </SectionCard>

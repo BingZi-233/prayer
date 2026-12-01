@@ -1,8 +1,9 @@
 import { bus, emitErrorSafely } from "../core/bus"
 import { logger } from "../core/logger"
 import type { Agent } from "./agent"
-import { isNoAnswerText } from "../model/prompt"
+import { intentTurnText, isNoAnswerText } from "../model/prompt"
 import type { SessionStore } from "./session"
+import type { ChannelId } from "../core/chat/types"
 import type { QualifiedMessage } from "../core/chat/events"
 import {
   BLOCKED_INTENTS,
@@ -26,6 +27,15 @@ export interface OrchestratorDeps {
    * 默认 15s;<=0 关闭。
    */
   classifyTimeoutMs?: number
+  /**
+   * 把已发出的答案记进群线程，供下一轮追问看见客服自己说过什么。
+   * 缺省不记。主动补位的答案在 proactive_replies，不走这里。
+   */
+  recordBotReply?: (q: {
+    channel: ChannelId
+    chatId: string
+    text: string
+  }) => void
 }
 
 const DEFAULT_ACK = "收到，查询中。"
@@ -59,6 +69,7 @@ export function registerOrchestrator(deps: OrchestratorDeps): () => void {
     ackEnabled = true,
     ackText = DEFAULT_ACK,
     classifyTimeoutMs = DEFAULT_CLASSIFY_TIMEOUT_MS,
+    recordBotReply,
   } = deps
   // 每个 sessionKey 一条 Promise 链,保证串行
   const chains = new Map<string, Promise<void>>()
@@ -84,8 +95,11 @@ export function registerOrchestrator(deps: OrchestratorDeps): () => void {
     }
 
     if (classify) {
-      // 引用/转发正文一并送分类:注入常藏在被引/转发内容里
-      const probe = [q.text, q.quoted, q.forwarded].filter(Boolean).join("\n")
+      // 只分类当前这句。线程里别人的话不参与，避免误伤。
+      // 引用/转发仍送入:注入常藏在被引/转发内容里。
+      const probe = [intentTurnText(q.text), q.quoted, q.forwarded]
+        .filter(Boolean)
+        .join("\n")
       // 超时兜底:classify 挂死则 fail-open 归 normal,不阻塞串行链
       const intent = await classifyWithTimeout(
         classify,
@@ -154,6 +168,26 @@ export function registerOrchestrator(deps: OrchestratorDeps): () => void {
     }
     if (result.sessionId) store.remember(q.sessionKey, result.sessionId)
     if (result.text) {
+      try {
+        const memory =
+          result.text.length > 600
+            ? `${result.text.slice(0, 599)}…`
+            : result.text
+        recordBotReply?.({
+          channel: q.channel,
+          chatId: q.chatId,
+          text: memory,
+        })
+      } catch (err) {
+        emitErrorSafely({
+          scope: "orchestrator.context",
+          err,
+          channel: q.channel,
+          chatId: q.chatId,
+          sessionKey: q.sessionKey,
+          userVisible: false,
+        })
+      }
       const deliveryKey = `auto:${q.sessionKey}:${q.messageId}`
       bus.emit("reply.ready", {
         channel: q.channel,

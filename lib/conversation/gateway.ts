@@ -14,11 +14,12 @@ import {
   HELP_KEYWORDS,
 } from "./command-keywords"
 import {
-  PRIOR_USER_CONTEXT_LIMIT,
-  PRIOR_CONTEXT_MAX_CHARS,
-  PRIOR_LINE_MAX_CHARS,
-  formatPriorContext,
-  clipPriorTexts,
+  THREAD_USER_LINES,
+  THREAD_OTHER_LINES,
+  THREAD_WINDOW_MS,
+  assembleThread,
+  formatThreadContext,
+  type ThreadTurn,
 } from "./prior-context"
 
 export interface GatewayDeps {
@@ -178,25 +179,28 @@ export function registerGateway(deps: GatewayDeps): () => void {
       return
     }
 
-    // 加载 @ 前用户近期发言,拼入 qualified text
-    let priorTexts: string[] = []
+    // 近期群聊（该用户 + 群管/群友 + 客服刚说过的话），不是只看此人自己的上一句。
+    // gateway 先于 message-buffer 注册，当前消息通常还没入库；excludeMessageId 是双保险。
+    let thread: ThreadTurn[] = []
     try {
-      const since = repo.priorSince(sessionKey)
-      const rows = repo.recentUserGroupMessages(
+      const since = Math.max(
+        repo.priorSince(sessionKey),
+        Date.now() - THREAD_WINDOW_MS
+      )
+      const messages = repo.recentThreadMessages(channel, chatId, since, {
+        userId,
+        userLimit: THREAD_USER_LINES,
+        otherLimit: THREAD_OTHER_LINES,
+        excludeMessageId: messageId,
+      })
+      const botReplies = repo.recentBotReplies(
         channel,
         chatId,
-        userId,
-        PRIOR_USER_CONTEXT_LIMIT,
-        {
-          excludeMessageId: messageId,
-          sinceTs: since,
-        }
+        since,
+        Date.now(),
+        THREAD_OTHER_LINES
       )
-      priorTexts = clipPriorTexts(
-        rows.map((r) => r.text),
-        PRIOR_CONTEXT_MAX_CHARS,
-        PRIOR_LINE_MAX_CHARS
-      )
+      thread = assembleThread({ messages, botReplies, userId })
     } catch (err) {
       emitErrorSafely({
         scope: "gateway.prior-context",
@@ -206,11 +210,11 @@ export function registerGateway(deps: GatewayDeps): () => void {
         chatId,
         userVisible: false,
       })
-      priorTexts = []
+      thread = []
     }
 
-    // 纯 @ 无正文/图/prior：回用法说明（常见「@ 了但无回复」）
-    if (!hasBody && !hasImages && priorTexts.length === 0) {
+    // 纯 @ 无正文/图/上文：回用法说明（常见「@ 了但无回复」）
+    if (!hasBody && !hasImages && thread.length === 0) {
       sendText(channel, chatId, helpText(supportUrl), messageId)
       bus.emit("resolution.recorded", {
         kind: "ack",
@@ -223,9 +227,10 @@ export function registerGateway(deps: GatewayDeps): () => void {
       return
     }
 
-    const text = formatPriorContext(priorTexts, body)
-    // 记录最近问题,供列表预览 / 转人工摘要
-    const lastQ = body || priorTexts[priorTexts.length - 1] || ""
+    const text = thread.length ? formatThreadContext(thread, body) : body
+    // 记录最近问题,供列表预览 / 转人工摘要。纯 @ 用该用户自己的上一句，不拿群管的话当问题。
+    const lastUserLine = [...thread].reverse().find((t) => t.speaker === "user")
+    const lastQ = body || lastUserLine?.text || ""
     if (lastQ) repo.setLastQuestion(sessionKey, lastQ)
 
     bus.emit("message.qualified", {

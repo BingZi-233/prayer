@@ -13,6 +13,7 @@ const {
   reflectionEntriesMock,
   reflectionEntryDetailMock,
   setReflectionStatusMock,
+  setReflectionStatusesMock,
   setPromoteAtMock,
   beginMock,
   finishMock,
@@ -26,6 +27,7 @@ const {
     reflectionEntries,
     reflectionEntryDetail: vi.fn(),
     setReflectionStatus: vi.fn(),
+    setReflectionStatuses: vi.fn(),
     setPromoteAt: vi.fn(),
     recordPromoteFailure: vi.fn(),
   }
@@ -52,6 +54,7 @@ const {
     reflectionEntriesMock: reflectionEntries,
     reflectionEntryDetailMock: repo.reflectionEntryDetail,
     setReflectionStatusMock: repo.setReflectionStatus,
+    setReflectionStatusesMock: repo.setReflectionStatuses,
     setPromoteAtMock: repo.setPromoteAt,
     beginMock: begin,
     finishMock: finish,
@@ -94,7 +97,7 @@ vi.mock("@/lib/core/bus", async (importOriginal) => ({
 }))
 
 import { POST as promote } from "@/app/api/reflection/promote/route"
-import { GET, PATCH } from "@/app/api/reflection/route"
+import { GET, PATCH, POST } from "@/app/api/reflection/route"
 import { GET as jobStatus } from "@/app/api/reflection/jobs/[id]/route"
 import { embed as embedMock } from "@/lib/model/embed"
 import { DEFAULT_EMBED_TIMEOUT_MS } from "@/lib/model/timeout"
@@ -117,6 +120,11 @@ beforeEach(() => {
     status: "approved",
   })
   setReflectionStatusMock.mockReturnValue(true)
+  setReflectionStatusesMock.mockReturnValue({
+    updatedIds: [7, 8],
+    conflictIds: [],
+    missingIds: [],
+  })
   runPromoteMock.mockResolvedValue({ considered: 0, promoted: 0 })
   promoteEntryMock.mockResolvedValue({
     ok: true,
@@ -204,6 +212,53 @@ describe("manual reflection routes", () => {
       expect(data.config).not.toHaveProperty("compactMs")
       expect(data.config).not.toHaveProperty("compactMinEntries")
       expect(data.config.promoteMs).toBe(1)
+    } finally {
+      db.close()
+    }
+  })
+
+  it("GET 返回服务端分页元数据并按 status 在 SQL 窗口内取摘要", async () => {
+    const db = openDb(":memory:", 3)
+    const realRepo = new Repo(db)
+    try {
+      for (const content of ["甲", "乙", "丙"]) {
+        realRepo.insertReflectionEntry(
+          "human-reflection",
+          content,
+          "human-reflection:qq:100:5",
+          new Float32Array([1, 0, 0]),
+          { channel: "qq", chatId: "100", question: "问", answer: "答" }
+        )
+      }
+      getAppContextMock.mockReturnValueOnce({
+        cfg: {
+          reflectScanMs: 1,
+          reflectLookbackMs: 1,
+          reflectSettleMs: 1,
+          reflectWindowMax: 1,
+          reflectPromoteMs: 1,
+          reflectPromoteMinEntries: 1,
+          reflectPromoteMaxPerRun: 5,
+          enabledChats: [],
+          adminSurface: null,
+        },
+        repo: realRepo,
+        configRepo: realRepo,
+      } as never)
+      const response = await GET(
+        new Request("http://x/api/reflection?status=pending&page=2&pageSize=2")
+      )
+      expect(response.status).toBe(200)
+      const { data } = await response.json()
+      expect(data.pagination).toEqual({
+        page: 2,
+        pageSize: 2,
+        total: 3,
+        totalPages: 2,
+      })
+      expect(data.entries.map((e: { content: string }) => e.content)).toEqual([
+        "甲",
+      ])
     } finally {
       db.close()
     }
@@ -329,6 +384,68 @@ describe("manual reflection routes", () => {
       expect(setReflectionStatusMock).toHaveBeenCalledWith(7, status)
     }
   )
+
+  it.each([["PATCH", PATCH] as const, ["POST", POST] as const])(
+    "批量%s审核复用锁与管理员审计",
+    async (_method, handler) => {
+      const response = await handler(
+        new Request("http://x/api/reflection", {
+          method: _method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: [7, 8], action: "approve" }),
+        }) as never
+      )
+      expect(response.status).toBe(200)
+      expectRequestId(response)
+      expect(withKbMutationLockMock).toHaveBeenCalledOnce()
+      expect(setReflectionStatusesMock).toHaveBeenCalledWith(
+        [7, 8],
+        "approved",
+        "pending"
+      )
+      expect(beginMock).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "reflection.batch.approve" })
+      )
+      expect(finishMock).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ result: "accepted", httpStatus: 200 })
+      )
+    }
+  )
+
+  it("批量审核检测到并发冲突时整批返回409且审计为rejected", async () => {
+    setReflectionStatusesMock.mockReturnValueOnce({
+      updatedIds: [],
+      conflictIds: [8],
+      missingIds: [],
+    })
+    const response = await PATCH(
+      new Request("http://x/api/reflection", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [7, 8], action: "reject" }),
+      }) as never
+    )
+    expect(response.status).toBe(409)
+    expect((await response.json()).error).toContain("刷新")
+    expect(finishMock).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ result: "rejected", httpStatus: 409 })
+    )
+  })
+
+  it("批量审核参数非法或空列表不执行审计/写入", async () => {
+    const response = await PATCH(
+      new Request("http://x/api/reflection", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [], action: "approve" }),
+      }) as never
+    )
+    expect(response.status).toBe(400)
+    expect(setReflectionStatusesMock).not.toHaveBeenCalled()
+    expect(beginMock).not.toHaveBeenCalled()
+  })
 
   it("status writes reject missing entries instead of creating orphan metadata", async () => {
     reflectionEntryDetailMock.mockReturnValue(null)

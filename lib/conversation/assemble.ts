@@ -146,6 +146,9 @@ export function assemble(deps: AssembleDeps): () => void {
         store,
         classify: makeIntentClassifier({ brand: deps.brand }),
         ackEnabled: deps.ackEnabled !== false,
+        recordBotReply: (q) => {
+          repo.bufferGroupMessage(q.channel, q.chatId, "bot", "bot", q.text)
+        },
       })
     )
     cleanups.push(registerReplyMapper({ maxChars: deps.maxReplyChars ?? 900 }))

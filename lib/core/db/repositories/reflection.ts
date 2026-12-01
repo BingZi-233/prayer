@@ -4,6 +4,7 @@ import type {
   ReflectionEntry,
   ReflectionSummary,
   ReflectionStatus,
+  ReflectionFilterStatus,
   ReviewState,
 } from "../models.ts"
 import type { SqliteContext } from "../context.ts"
@@ -87,7 +88,8 @@ export class ReflectionRepository {
     contentCap = 300,
     sourceCap = 200,
     limit = ReflectionRepository.MAX_SUMMARY_ROWS,
-    status?: ReflectionStatus
+    status?: ReflectionFilterStatus,
+    offset = 0
   ): ReflectionSummary[] {
     const boundedLimit = Number.isFinite(limit)
       ? Math.max(
@@ -95,6 +97,8 @@ export class ReflectionRepository {
           Math.min(ReflectionRepository.MAX_SUMMARY_ROWS, Math.floor(limit))
         )
       : ReflectionRepository.MAX_SUMMARY_ROWS
+    const boundedOffset =
+      Number.isSafeInteger(offset) && offset >= 0 ? offset : 0
     const rows = this.sql
       .prepare<ReflectionSummaryRow>(
         `SELECT c.id, substr(c.content, 1, ?) AS content, length(c.content) AS contentLen,
@@ -103,8 +107,18 @@ export class ReflectionRepository {
               m.review_state, COALESCE(m.review_attempts, 0) AS review_attempts, m.review_note
          FROM kb_chunks c LEFT JOIN reflection_meta m ON m.chunk_id = c.id
          WHERE c.doc = 'human-reflection'
-           AND (? IS NULL OR COALESCE(m.status, 'approved') = ?)
-         ORDER BY c.id DESC LIMIT ?`
+           AND (
+             ? IS NULL OR
+             CASE
+               WHEN COALESCE(m.status, 'approved') = 'pending' THEN 'pending'
+               WHEN COALESCE(m.status, 'approved') = 'rejected' THEN 'rejected'
+               WHEN COALESCE(m.status, 'approved') = 'promoted' THEN 'promoted'
+               WHEN COALESCE(m.status, 'approved') = 'approved'
+                    AND m.review_state IN ('declined', 'failed', 'legacy') THEN 'history'
+               ELSE 'approved'
+             END = ?
+           )
+         ORDER BY c.id DESC LIMIT ? OFFSET ?`
       )
       .all(
         contentCap,
@@ -112,7 +126,8 @@ export class ReflectionRepository {
         sourceCap,
         status ?? null,
         status ?? null,
-        boundedLimit
+        boundedLimit,
+        boundedOffset
       )
     return rows.map((r) => ({
       ...mapReflectionRow(r),
@@ -144,21 +159,33 @@ export class ReflectionRepository {
   }
 
   // 各审核状态的反思条数(overview / 反思页头部显示待审积压);无 meta 视为 approved
-  countReflectionsByStatus(): Record<ReflectionStatus, number> {
-    const out: Record<ReflectionStatus, number> = {
+  countReflectionsByStatus(): Record<ReflectionFilterStatus, number> {
+    const out: Record<ReflectionFilterStatus, number> = {
       pending: 0,
       approved: 0,
       rejected: 0,
       promoted: 0,
+      history: 0,
     }
     const rows = this.sql
       .prepare<{ status: string | null; n: number }>(
-        `SELECT COALESCE(m.status, 'approved') AS status, COUNT(*) AS n
+        `SELECT CASE
+                  WHEN COALESCE(m.status, 'approved') = 'pending' THEN 'pending'
+                  WHEN COALESCE(m.status, 'approved') = 'rejected' THEN 'rejected'
+                  WHEN COALESCE(m.status, 'approved') = 'promoted' THEN 'promoted'
+                  WHEN COALESCE(m.status, 'approved') = 'approved'
+                   AND m.review_state IN ('declined', 'failed', 'legacy') THEN 'history'
+                  ELSE 'approved'
+                END AS status, COUNT(*) AS n
          FROM kb_chunks c LEFT JOIN reflection_meta m ON m.chunk_id = c.id
          WHERE c.doc = 'human-reflection' GROUP BY 1`
       )
       .all()
-    for (const r of rows) out[normalizeReflectionStatus(r.status)] += r.n
+    for (const r of rows) {
+      const status =
+        r.status === "history" ? "history" : normalizeReflectionStatus(r.status)
+      out[status] += r.n
+    }
     return out
   }
 
@@ -238,6 +265,58 @@ export class ReflectionRepository {
       )
       .run(status, status, status, status, chunkId)
     return info.changes > 0
+  }
+
+  /**
+   * 原子批量审核。先在 BEGIN IMMEDIATE 内确认所有 id 仍是反思条目且处于
+   * expectedStatus，再逐条复用单条状态清理逻辑；任何冲突都不提交部分结果。
+   */
+  setReflectionStatuses(
+    chunkIds: readonly number[],
+    status: ReflectionStatus,
+    expectedStatus?: ReflectionStatus
+  ): {
+    updatedIds: number[]
+    conflictIds: number[]
+    missingIds: number[]
+  } {
+    const ids = [...new Set(chunkIds)]
+    for (const id of ids) {
+      if (!Number.isSafeInteger(id) || id < 1)
+        throw new RangeError("反思条目 id 必须是正整数")
+    }
+    if (ids.length === 0)
+      return { updatedIds: [], conflictIds: [], missingIds: [] }
+
+    return this.sql.immediateTransaction(() => {
+      const placeholders = ids.map(() => "?").join(",")
+      const rows = this.sql
+        .prepare<{ id: number; status: string }>(
+          `SELECT c.id, COALESCE(m.status, 'approved') AS status
+           FROM kb_chunks c LEFT JOIN reflection_meta m ON m.chunk_id = c.id
+           WHERE c.doc = 'human-reflection' AND c.id IN (${placeholders})`
+        )
+        .all(...ids)
+      const byId = new Map(rows.map((row) => [row.id, row]))
+      const missingIds = ids.filter((id) => !byId.has(id))
+      const conflictIds = expectedStatus
+        ? ids.filter((id) => {
+            const row = byId.get(id)
+            return (
+              row != null &&
+              normalizeReflectionStatus(row.status) !== expectedStatus
+            )
+          })
+        : []
+      if (missingIds.length || conflictIds.length)
+        return { updatedIds: [], conflictIds, missingIds }
+
+      for (const id of ids) {
+        if (!this.setReflectionStatus(id, status))
+          throw new Error(`反思条目 ${id} 更新失败`)
+      }
+      return { updatedIds: ids, conflictIds: [], missingIds: [] }
+    })
   }
 
   // 评审结论/状态。无 meta 行(chunk 已不存在或历史脏数据)时静默不写,不补孤儿行。

@@ -314,6 +314,7 @@ async function scanOnce(d: Resolved): Promise<void> {
       continue
     }
     try {
+      // 客服自己的话已在 SQL 层排除（避免学回上一轮的错答）。
       const window = d.repo.groupReflectionWindow(
         channel,
         chatId,

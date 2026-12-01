@@ -94,6 +94,7 @@ describe("反思默认待审", () => {
       approved: 2,
       rejected: 1,
       promoted: 0,
+      history: 0,
     })
     const pend = repo.reflectionEntrySummaries(300, 200, 500, "pending")
     expect(pend.map((e) => e.content)).toEqual(["乙"])
@@ -101,5 +102,92 @@ describe("反思默认待审", () => {
       repo.reflectionEntrySummaries(300, 200, 500, "approved")
     ).toHaveLength(2)
     expect(repo.reflectionEntrySummaries(300, 200, 500)).toHaveLength(4)
+  })
+
+  it("摘要分页保持稳定顺序", () => {
+    addPending("甲")
+    addPending("乙")
+    addPending("丙")
+    expect(
+      repo.reflectionEntrySummaries(300, 200, 2, "pending", 0)
+    ).toHaveLength(2)
+    expect(
+      repo
+        .reflectionEntrySummaries(300, 200, 2, "pending", 2)
+        .map((e) => e.content)
+    ).toEqual(["甲"])
+  })
+
+  it("已完成升格评审的条目归入历史筛选", () => {
+    const declined = addPending("评审未通过")
+    repo.setReflectionStatus(declined, "approved")
+    repo.setReviewState(declined, "declined")
+    const failed = addPending("升格失败")
+    repo.setReflectionStatus(failed, "approved")
+    repo.setReviewState(failed, "failed")
+
+    expect(repo.countReflectionsByStatus()).toMatchObject({
+      approved: 0,
+      history: 2,
+    })
+    expect(
+      repo.reflectionEntrySummaries(300, 200, 10, "approved")
+    ).toHaveLength(0)
+    expect(
+      repo
+        .reflectionEntrySummaries(300, 200, 10, "history")
+        .map((e) => e.content)
+    ).toEqual(["升格失败", "评审未通过"])
+  })
+
+  it("批量审核在 BEGIN IMMEDIATE 内一次提交,并拒绝并发冲突的部分提交", () => {
+    const a = addPending("甲")
+    const b = addPending("乙")
+    expect(repo.setReflectionStatuses([a, b], "approved", "pending")).toEqual({
+      updatedIds: [a, b],
+      conflictIds: [],
+      missingIds: [],
+    })
+    expect(repo.countReflectionsByStatus().pending).toBe(0)
+
+    const c = addPending("丙")
+    const d = addPending("丁")
+    repo.setReflectionStatus(c, "rejected")
+    const result = repo.setReflectionStatuses([d, c], "approved", "pending")
+    expect(result.updatedIds).toEqual([])
+    expect(result.conflictIds).toEqual([c])
+    expect(result.missingIds).toEqual([])
+    expect(repo.reflectionEntryDetail(d)?.status).toBe("pending")
+    expect(repo.reflectionEntryDetail(c)?.status).toBe("rejected")
+  })
+
+  it("批量审核找不到条目时不创建孤儿 meta", () => {
+    const result = repo.setReflectionStatuses([99999], "approved", "pending")
+    expect(result).toEqual({
+      updatedIds: [],
+      conflictIds: [],
+      missingIds: [99999],
+    })
+    expect(db.prepare("SELECT COUNT(*) n FROM reflection_meta").get()).toEqual({
+      n: 0,
+    })
+  })
+
+  it("状态分页与未知状态归一化后的计数口径一致", () => {
+    const id = repo.insertKbEntry(
+      "human-reflection",
+      "未知状态",
+      "human-reflection:qq:100:5",
+      vec()
+    )
+    repo.insertReflectionMeta(id, "qq", "100", "q", "a", "approved")
+    db.prepare("UPDATE reflection_meta SET status = 'future'").run()
+
+    expect(repo.countReflectionsByStatus().approved).toBe(1)
+    expect(
+      repo
+        .reflectionEntrySummaries(300, 200, 10, "approved")
+        .map((entry) => entry.content)
+    ).toEqual(["未知状态"])
   })
 })
