@@ -3,10 +3,18 @@
 // 过期判定的 now 由调用方传入,便于单测注入时钟。
 
 import type Database from "better-sqlite3"
+import type { ChannelId } from "./types"
 
 export type GroupNameRow = { groupId: number; groupName: string }
 /** role 可选:旧缓存无此字段;新写入含 OneBot role(owner/admin/member),供额外监听 AT 等复用 */
 export type UserNameRow = { userId: number; name: string; role?: string }
+
+export type PersistedChatName = {
+  channel: ChannelId
+  chatId: string
+  name: string
+  exp: number
+}
 
 type PersistedGroupsSnap = { rows: GroupNameRow[]; exp: number }
 type PersistedMembersSnap = {
@@ -17,7 +25,7 @@ type PersistedMembersSnap = {
 
 type NameCacheSnapshot = {
   groupsSnap: PersistedGroupsSnap | null
-  groups: Array<{ groupId: number; name: string; exp: number }>
+  chats: PersistedChatName[]
   users: Array<{ userId: number; name: string; exp: number }>
   membersSnaps: PersistedMembersSnap[]
 }
@@ -26,8 +34,14 @@ export type NameCachePersistence = {
   /** now: 当前时钟(ms),用于过滤/清扫过期行 */
   load(now: number): NameCacheSnapshot
   saveGroupsList(rows: GroupNameRow[], exp: number, now: number): void
-  /** 单群名写入(TG chat.title / getChat 增量,不改动整包 groups list 快照) */
-  saveGroup(groupId: number, name: string, exp: number, now: number): void
+  /** 单会话名写入(不改动整包 groups list 快照) */
+  saveChat(
+    channel: ChannelId,
+    chatId: string,
+    name: string,
+    exp: number,
+    now: number
+  ): void
   saveMembersList(
     groupId: number,
     rows: UserNameRow[],
@@ -43,16 +57,50 @@ function parseGroupRows(raw: string): GroupNameRow[] | null {
     if (!Array.isArray(v)) return null
     return v
       .map((x) => {
-        const o = x as { groupId?: unknown; groupName?: unknown }
+        const o = x as {
+          groupId?: unknown
+          groupName?: unknown
+          channel?: unknown
+          chatId?: unknown
+          name?: unknown
+        }
+        // 新形态 {channel, chatId, name}；群列表快照只收 QQ
+        if (o.chatId != null || o.channel != null) {
+          if (o.channel != null && o.channel !== "qq") return null
+          const groupId = Number(o.chatId)
+          return {
+            groupId,
+            groupName: String(o.name ?? o.groupName ?? ""),
+          }
+        }
+        // 旧形态 {groupId, groupName}
         return {
           groupId: Number(o.groupId),
-          groupName: String(o.groupName ?? ""),
+          groupName: String(o.groupName ?? o.name ?? ""),
         }
       })
-      .filter((r) => Number.isFinite(r.groupId) && r.groupId > 0)
+      .filter(
+        (r): r is GroupNameRow =>
+          r != null && Number.isFinite(r.groupId) && r.groupId > 0
+      )
   } catch {
     return null
   }
+}
+
+function serializeGroupRows(rows: GroupNameRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => ({
+      channel: "qq",
+      chatId: String(r.groupId),
+      name: r.groupName,
+    }))
+  )
+}
+
+/** 旧 INTEGER 主键兼容读：负号 TG，否则 QQ。新写入仍用 Number(chatId)。 */
+function channelFromLegacyGroupId(groupId: number): ChannelId {
+  return groupId < 0 ? "tg" : "qq"
 }
 
 function parseUserRows(raw: string): UserNameRow[] | null {
@@ -129,7 +177,7 @@ export function createSqliteNameCachePersistence(
   const saveGroupsTx = db.transaction(
     (rows: GroupNameRow[], exp: number, now: number) => {
       purgeExpired(now)
-      upsertGroupsList.run(JSON.stringify(rows), exp)
+      upsertGroupsList.run(serializeGroupRows(rows), exp)
       for (const r of rows) upsertGroup.run(r.groupId, r.groupName, exp)
     }
   )
@@ -162,11 +210,16 @@ export function createSqliteNameCachePersistence(
         if (rows) groupsSnap = { rows, exp: gl.exp }
       }
 
-      const groups = (
+      const chats: PersistedChatName[] = (
         loadGroups.all() as { group_id: number; name: string; exp: number }[]
       )
         .filter((r) => r.exp > now)
-        .map((r) => ({ groupId: r.group_id, name: r.name, exp: r.exp }))
+        .map((r) => ({
+          channel: channelFromLegacyGroupId(r.group_id),
+          chatId: String(r.group_id),
+          name: r.name,
+          exp: r.exp,
+        }))
 
       const users = (
         loadUsers.all() as { user_id: number; name: string; exp: number }[]
@@ -186,16 +239,18 @@ export function createSqliteNameCachePersistence(
         membersSnaps.push({ groupId: r.group_id, rows, exp: r.exp })
       }
 
-      return { groupsSnap, groups, users, membersSnaps }
+      return { groupsSnap, chats, users, membersSnaps }
     },
 
     saveGroupsList(rows, exp, now) {
       saveGroupsTx(rows, exp, now)
     },
 
-    saveGroup(groupId, name, exp, now) {
+    saveChat(_channel, chatId, name, exp, now) {
+      const n = Number(chatId)
+      if (!Number.isFinite(n)) return
       purgeExpired(now)
-      upsertGroup.run(groupId, name, exp)
+      upsertGroup.run(n, name, exp)
     },
 
     saveMembersList(groupId, rows, exp, now) {

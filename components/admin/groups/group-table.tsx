@@ -11,6 +11,7 @@ import {
 import { TableShell } from "@/components/admin/table-shell"
 import { RowActions } from "@/components/admin/row-actions"
 import { RelativeTime } from "@/components/relative-time"
+import type { ChannelId } from "@/lib/core/chat/types"
 import { channelLabel } from "@/lib/core/chat/channel-labels"
 import { formatDuration } from "@/lib/core/format-duration"
 import { rowLabel } from "./policy-payload"
@@ -18,7 +19,7 @@ import type { Row } from "./types"
 
 interface GroupTableProps {
   rows: Row[]
-  name: (id: number) => string
+  name: (channel: ChannelId, chatId: string) => string
   busyKey: string | null
   onToggle: (row: Row, enable: boolean) => void
   onClearPolicy: (row: Row) => void

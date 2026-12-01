@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { useLive } from "@/components/live-provider"
 import type { AppConfig as Cfg } from "@/lib/core/config/schema"
-import type { ChatRef } from "@/lib/core/chat/types"
+import type { ChannelId, ChatRef } from "@/lib/core/chat/types"
+import {
+  allChannelSecretFields,
+  parseChannelChatId,
+} from "@/lib/core/chat/channel-meta"
 import { excludeAdminSurface } from "@/lib/core/config/chats"
 
 type ScalarConfigKey = Exclude<
@@ -111,15 +115,29 @@ export function useConfigForm() {
       .finally(() => setGroupsLoading(false))
   }, [])
 
-  // 多通道会话显示名（TG 负 id 以 Number 映射）
+  // 多通道会话显示名
   useEffect(() => {
     fetch("/api/chats/names")
       .then((x) => x.json())
       .then((r) => {
         if (!r.ok || !Array.isArray(r.data)) return
         const map: Record<string, string> = {}
-        for (const row of r.data as { groupId: number; groupName: string }[]) {
-          map[String(row.groupId)] = row.groupName
+        for (const row of r.data as {
+          channel?: string
+          chatId?: string
+          name?: string
+          groupId?: number
+          groupName?: string
+        }[]) {
+          if (row.channel && row.chatId != null) {
+            const name = String(row.name ?? row.chatId)
+            map[`${row.channel}:${row.chatId}`] = name
+            map[String(row.chatId)] = name
+            continue
+          }
+          if (typeof row.groupId === "number") {
+            map[String(row.groupId)] = String(row.groupName ?? row.groupId)
+          }
         }
         setChatNames(map)
       })
@@ -171,18 +189,23 @@ export function useConfigForm() {
     setCfg({ ...cfg, [k]: typeof cfg[k] === "number" ? Number(v) : v })
   }
 
-  /** 从草稿/批量文本拆出 chat id（字符串原样，禁止 Number） */
-  function parseChatIdParts(text: string): string[] {
-    return text
-      .split(/[\s,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+  /** 从草稿/批量文本拆出 chat id，按渠道 chatIdFormat 校验 */
+  function parseChatIdParts(channel: ChannelId, text: string): string[] {
+    const out: string[] = []
+    const seen = new Set<string>()
+    for (const part of text.split(/[\s,;]+/)) {
+      const id = parseChannelChatId(channel, part)
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      out.push(id)
+    }
+    return out
   }
 
   function mergeTgChats(base: string[], ...extraTexts: string[]): string[] {
     const set = new Set((base ?? []).map(String))
     for (const t of extraTexts) {
-      for (const id of parseChatIdParts(t)) set.add(id)
+      for (const id of parseChatIdParts("tg", t)) set.add(id)
     }
     return Array.from(set)
   }
@@ -217,17 +240,11 @@ export function useConfigForm() {
           }
         : null,
     }
-    if (
-      typeof payload.onebotAccessToken === "string" &&
-      payload.onebotAccessToken.includes("•")
-    ) {
-      delete payload.onebotAccessToken
-    }
-    if (
-      typeof payload.telegramBotToken === "string" &&
-      payload.telegramBotToken.includes("•")
-    ) {
-      delete payload.telegramBotToken
+    for (const field of allChannelSecretFields()) {
+      const value = payload[field]
+      if (typeof value === "string" && value.includes("•")) {
+        delete payload[field]
+      }
     }
     try {
       const r = await fetch("/api/config", {
@@ -308,8 +325,8 @@ export function useConfigForm() {
     })
   }
 
-  /** 管理面通道：none → null；qq/tg → { channel, chatId }（chatId 可暂空） */
-  function setAdminChannel(channel: "none" | "qq" | "tg") {
+  /** 管理面通道：none → null；否则 { channel, chatId }（chatId 可暂空） */
+  function setAdminChannel(channel: "none" | ChannelId) {
     if (!cfg) return
     if (channel === "none") {
       setCfg({ ...cfg, adminSurface: null })
@@ -383,7 +400,8 @@ export function useConfigForm() {
     tgChannel?.detail && /bypass-off|privacy/i.test(tgChannel.detail)
   )
   const tgChatTitle = (id: string) => {
-    const n = chatNames[id] ?? chatNames[String(Number(id))]
+    const n =
+      chatNames[`tg:${id}`] ?? chatNames[id] ?? chatNames[String(Number(id))]
     if (n && n !== id && n !== String(Number(id))) return n
     return null
   }

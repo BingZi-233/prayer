@@ -5,6 +5,7 @@ describe("sessionKeyParts", () => {
   it("解析 tg 三元键含负 chatId", () => {
     expect(sessionKeyParts("tg:-1002816910724:2118120294")).toEqual({
       groupId: -1002816910724,
+      chatId: "-1002816910724",
       userId: "2118120294",
       channel: "tg",
     })
@@ -13,11 +14,13 @@ describe("sessionKeyParts", () => {
   it("解析 qq 三元键与旧两段键", () => {
     expect(sessionKeyParts("qq:187976588:1")).toEqual({
       groupId: 187976588,
+      chatId: "187976588",
       userId: "1",
       channel: "qq",
     })
     expect(sessionKeyParts("187976588:1")).toEqual({
       groupId: 187976588,
+      chatId: "187976588",
       userId: "1",
       channel: "qq",
     })

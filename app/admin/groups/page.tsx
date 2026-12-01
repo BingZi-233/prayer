@@ -30,7 +30,7 @@ export default function GroupsPage() {
   const { data, error, loading, refresh } = usePolling<ActivityData>(
     "/api/groups/activity"
   )
-  const { name } = useGroupNames()
+  const { chatName } = useGroupNames()
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [savingPolicy, setSavingPolicy] = useState(false)
 
@@ -69,7 +69,7 @@ export default function GroupsPage() {
         body: JSON.stringify({ enabledChats: next }),
       }).then((x) => x.json())
       if (r.ok) {
-        const label = `${channelLabel(row.channel)} · ${rowLabel(row, name)}`
+        const label = `${channelLabel(row.channel)} · ${rowLabel(row, chatName)}`
         toast.success(enable ? `已生效: ${label}` : `已关闭: ${label}`)
         if (enable) {
           toast.message("用法提示", {
@@ -118,7 +118,7 @@ export default function GroupsPage() {
       }).then((x) => x.json())
       if (r.ok) {
         toast.success(
-          `已保存 ${channelLabel(form.editing.channel)} · ${rowLabel(form.editing, name)} 的策略`
+          `已保存 ${channelLabel(form.editing.channel)} · ${rowLabel(form.editing, chatName)} 的策略`
         )
         form.closeEditor()
         await refresh({ force: true })
@@ -144,7 +144,7 @@ export default function GroupsPage() {
       }).then((x) => x.json())
       if (r.ok) {
         toast.success(
-          `已恢复跟随全局: ${channelLabel(row.channel)} · ${rowLabel(row, name)}`
+          `已恢复跟随全局: ${channelLabel(row.channel)} · ${rowLabel(row, chatName)}`
         )
         if (form.editing?.policyKey === row.policyKey) form.closeEditor()
         await refresh({ force: true })
@@ -202,7 +202,7 @@ export default function GroupsPage() {
       >
         <GroupTable
           rows={rows}
-          name={name}
+          name={chatName}
           busyKey={busyKey}
           onToggle={toggle}
           onClearPolicy={clearPolicy}
@@ -213,7 +213,7 @@ export default function GroupsPage() {
       <PolicySheet
         form={form}
         globals={globals}
-        name={name}
+        name={chatName}
         savingPolicy={savingPolicy}
         onSave={savePolicy}
         onClear={clearPolicy}
