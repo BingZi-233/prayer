@@ -346,8 +346,12 @@ export class ChannelRegistry {
     status: EventMap["delivery.recorded"]["status"],
     error?: string
   ): void {
-    emitDeliveryRecorded(this.now(), action, status, error, (a, err, scope) =>
-      this.logOutboxFailure(a, err, scope)
+    emitDeliveryRecorded(
+      () => this.now(),
+      action,
+      status,
+      error,
+      (a, err, scope) => this.logOutboxFailure(a, err, scope)
     )
   }
 
@@ -358,7 +362,7 @@ export class ChannelRegistry {
   ): void {
     persistOutboundFailure(
       this.opts.outbox,
-      this.now(),
+      () => this.now(),
       record,
       action,
       error,
@@ -373,7 +377,7 @@ export class ChannelRegistry {
   ): void {
     failOutboundDelivery(
       this.opts.outbox,
-      this.now(),
+      () => this.now(),
       record,
       action,
       error,

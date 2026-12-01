@@ -14,7 +14,7 @@ export function retryDelayMs(attempts: number): number {
 }
 
 export function recordDelivery(
-  now: number,
+  now: () => number,
   action: Pick<
     ActionSend,
     "channel" | "chatId" | "deliveryKey" | "resolutionKey"
@@ -27,7 +27,7 @@ export function recordDelivery(
     deliveryKey: action.deliveryKey!,
     resolutionKey: action.resolutionKey,
     status,
-    at: now,
+    at: now(),
   }
   if (error !== undefined) event.error = redactDiagnostic(error)
   try {
@@ -41,7 +41,7 @@ export function recordDelivery(
 
 export function failDelivery(
   outbox: OutboundStore | undefined,
-  now: number,
+  now: () => number,
   record: Pick<OutboxRecord, "id" | "attempts" | "claimToken">,
   action: ActionSend,
   error: string,
@@ -51,7 +51,7 @@ export function failDelivery(
   const marked = outbox?.markFailed(
     record.id,
     safeError,
-    now + retryDelayMs(record.attempts),
+    now() + retryDelayMs(record.attempts),
     record.claimToken
   )
   if (marked) recordDelivery(now, action, "failed", safeError, logOutboxFailure)
@@ -59,7 +59,7 @@ export function failDelivery(
 
 export function persistFailedDelivery(
   outbox: OutboundStore | undefined,
-  now: number,
+  now: () => number,
   record: Pick<OutboxRecord, "id" | "attempts" | "claimToken">,
   action: ActionSend,
   error: string,
