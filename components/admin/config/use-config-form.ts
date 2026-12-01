@@ -126,18 +126,9 @@ export function useConfigForm() {
           channel?: string
           chatId?: string
           name?: string
-          groupId?: number
-          groupName?: string
         }[]) {
-          if (row.channel && row.chatId != null) {
-            const name = String(row.name ?? row.chatId)
-            map[`${row.channel}:${row.chatId}`] = name
-            map[String(row.chatId)] = name
-            continue
-          }
-          if (typeof row.groupId === "number") {
-            map[String(row.groupId)] = String(row.groupName ?? row.groupId)
-          }
+          if (!row.channel || row.chatId == null) continue
+          map[`${row.channel}:${row.chatId}`] = String(row.name ?? row.chatId)
         }
         setChatNames(map)
       })
@@ -400,8 +391,7 @@ export function useConfigForm() {
     tgChannel?.detail && /bypass-off|privacy/i.test(tgChannel.detail)
   )
   const tgChatTitle = (id: string) => {
-    const n =
-      chatNames[`tg:${id}`] ?? chatNames[id] ?? chatNames[String(Number(id))]
+    const n = chatNames[`tg:${id}`]
     if (n && n !== id && n !== String(Number(id))) return n
     return null
   }

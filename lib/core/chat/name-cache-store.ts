@@ -88,13 +88,10 @@ function parseGroupRows(raw: string): GroupNameRow[] | null {
   }
 }
 
+// 写盘仍用旧形态 {groupId, groupName}:回滚到旧版本时可直接读回(读侧两种都认)
 function serializeGroupRows(rows: GroupNameRow[]): string {
   return JSON.stringify(
-    rows.map((r) => ({
-      channel: "qq",
-      chatId: String(r.groupId),
-      name: r.groupName,
-    }))
+    rows.map((r) => ({ groupId: r.groupId, groupName: r.groupName }))
   )
 }
 

@@ -195,7 +195,7 @@ describe("NameCache SQLite 持久化", () => {
     expect(cache.getGroupName(-1002816910724)).toBe("Packycode Chat")
   })
 
-  it("群列表快照写入 {channel,chatId,name}", () => {
+  it("群列表快照仍写旧形态 {groupId,groupName}(可回滚)", () => {
     const db = openDb(":memory:", 3)
     const store = createSqliteNameCachePersistence(db)
     const a = new NameCache()
@@ -207,7 +207,7 @@ describe("NameCache SQLite 持久化", () => {
         .get() as { rows_json: string }
     ).rows_json
     expect(JSON.parse(raw)).toEqual([
-      { channel: "qq", chatId: "7", name: "新格式" },
+      { groupId: 7, groupName: "新格式" },
     ])
   })
 

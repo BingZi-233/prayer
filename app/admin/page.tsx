@@ -124,20 +124,32 @@ function channelMetric(s: Status | null, id: ChannelId) {
   const connected = !!ch && ch.connected && !ch.lastError
   const present = !!ch
   const errored = !!ch?.lastError
+  // 停机/启动中 status.channels 为空:不能据此判「未配置」
+  const offline = !!s && !present && runtimeOffline(s)
   return {
     label: `${meta.label} 通道`,
     value: !s
       ? "—"
-      : !present
-        ? "未配置"
-        : connected
-          ? "已连接"
-          : errored
-            ? "异常"
-            : "断开",
+      : offline
+        ? s.state === "starting"
+          ? "启动中"
+          : "未运行"
+        : !present
+          ? "未配置"
+          : connected
+            ? "已连接"
+            : errored
+              ? "异常"
+              : "断开",
     hint: meta.statusHint,
-    warn: !!s && present && !connected,
+    warn:
+      !!s && ((present && !connected) || (offline && s.state !== "starting")),
   }
+}
+
+/** 运行时未处于 running/degraded:此时 channels 为空不代表未配置 */
+function runtimeOffline(s: Status): boolean {
+  return s.state !== "running" && s.state !== "degraded"
 }
 
 export default function StatusPage() {
@@ -173,7 +185,9 @@ export default function StatusPage() {
 
   const m = ov?.metrics
   const channelDown =
-    s != null && s.channels.some((c) => !c.connected || !!c.lastError)
+    s != null &&
+    ((runtimeOffline(s) && s.state !== "starting") ||
+      s.channels.some((c) => !c.connected || !!c.lastError))
   const outboxPending = m?.outbox?.pending ?? 0
   const outboxSending = m?.outbox?.sending ?? 0
   const outboxFailed = m?.outbox?.failed ?? 0
