@@ -22,6 +22,7 @@ GitHub Actions 会在 PR 和 main 推送时执行检查、生产构建和 Docker
 
 ```
     runtime.ts          # 组合根,接通道 + agent + 后台循环
+    lib/runtime/        # 组合根纯函数(配置映射 / 串行队列 / 状态视图)
         ↓
    conversation         # 会话与编排
         ↓
@@ -67,7 +68,7 @@ channels   knowledge    # 通道实现 / 知识库与反思(同级,互不依赖)
 1. 在 `appConfigSchema` 添加字段、校验、默认值及必要的中文说明，类型与 HTTP
    补丁规则自动跟随。若有环境变量入口，在 `env.ts` 添加对应映射。
 2. 在相应配置区块添加编辑控件；数值与时长转换使用现有表单工具。
-3. 将新字段接入实际消费者，例如 `runtime.ts` / `assemble.ts`；仅能保存还不算功能完成。
+3. 将新字段接入实际消费者，例如 `runtime.ts` / `lib/runtime/config-mapping.ts` / `assemble.ts`；仅能保存还不算功能完成。
 4. 增加业务边界测试，特别是默认值、旧配置缺字段、局部更新与运行时行为。
 
 更新语义必须保持一致：

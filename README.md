@@ -375,6 +375,7 @@ lib/channels/           L2 QQ / Telegram 通道实现、registry 与生命周期
 lib/knowledge/          L2 知识库与反思：检索、压缩、升格
 lib/conversation/       L3 会话与编排：Agent、网关、缓冲区、人工接管与后台循环
 lib/runtime.ts          L4 组合根：装配全部运行时能力
+lib/runtime/            L4 组合根纯函数：配置映射、串行队列、状态视图
 plugins/                本地业务插件、Skill 与 MCP server
 scripts/                知识库摄入、数据库维护脚本
 docs/kb/                业务知识源文件（默认不入 Git）

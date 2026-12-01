@@ -33,6 +33,9 @@ const LIB_DIR = join(REPO_ROOT, "lib")
  */
 const PREFIX_RULES: Array<[string, Layer]> = [
   ["lib/runtime.ts", "composition"],
+  // 与 runtime.ts 并存的组合根纯函数目录。不建 index.ts，因此
+  // `@/lib/runtime` 仍解析到文件，不会和目录抢说明符。
+  ["lib/runtime/", "composition"],
 
   // core —— 目标位
   ["lib/core/", "core"],
@@ -327,6 +330,7 @@ describe("分层结构契约", () => {
     expect(layerOf("lib/knowledge/kb.ts")).toBe("knowledge")
     expect(layerOf("lib/conversation/agent.ts")).toBe("conversation")
     expect(layerOf("lib/runtime.ts")).toBe("composition")
+    expect(layerOf("lib/runtime/config-mapping.ts")).toBe("composition")
   })
 
   it("每层内部无循环 import", () => {
