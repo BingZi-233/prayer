@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { DEFAULT_KB_CHUNK_MAX_CHARS } from "./compact-chunks"
+import { DEFAULT_KB_CHUNK_MAX_CHARS } from "./kb-chunker"
 
 /**
  * 升格台账的文件名。`.md.disabled` 不匹配 isKbRelPath(只认 .md/.txt),

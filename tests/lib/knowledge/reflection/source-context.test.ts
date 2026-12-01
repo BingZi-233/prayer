@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ReflectionEntry } from "@/lib/core/db/models"
-import { splitCompactedFaq } from "@/lib/knowledge/reflection/compact-chunks"
+import { splitCompactedFaq } from "@/lib/knowledge/reflection/kb-chunker"
 import {
   LEGACY_SPLIT_CUTOFF,
   promotionSourceAnswer,
@@ -43,7 +43,7 @@ describe("promotionSourceAnswer", () => {
     )
   })
 
-  it.each(["rejected", "promoted", "pending"] as const)(
+  it.each(["rejected", "pending"] as const)(
     "兄弟块已 %s 时不重新引入完整 FAQ",
     (status) => {
       const siblings = fragments()

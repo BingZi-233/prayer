@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  auditCorpusFiles,
-  type CorpusFile,
-} from "@/scripts/audit-kb-quality-recovery"
+import { auditCorpusFiles, type CorpusFile } from "@/scripts/audit-kb-quality"
 
 describe("auditCorpusFiles", () => {
   it("发现超长原始单元与旧路径重复时不报告 PASS", () => {

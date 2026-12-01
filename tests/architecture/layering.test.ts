@@ -113,6 +113,7 @@ const RETIRED_PREFIXES: string[] = [
   "lib/agent/reflection-promoter.ts",
   // 反思整理环节已整体删除(现行路径,父目录 lib/knowledge/ 规则仍存活,必须登记)
   "lib/knowledge/reflection/compactor.ts",
+  "lib/knowledge/reflection/compact-chunks.ts",
   "lib/reflect-promote.ts",
   "lib/reflect-stats.ts",
   "lib/agent/",

@@ -18,7 +18,7 @@ import {
 import {
   DEFAULT_KB_CHUNK_MAX_CHARS,
   splitCompactedFaq,
-} from "@/lib/knowledge/reflection/compact-chunks"
+} from "@/lib/knowledge/reflection/kb-chunker"
 
 const unit = (over: Partial<ComposeUnit> = {}): ComposeUnit => ({
   product: "Packy",

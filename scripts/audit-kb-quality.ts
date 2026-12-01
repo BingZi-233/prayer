@@ -1,5 +1,3 @@
-import { lstatSync, readdirSync } from "node:fs"
-import { sep } from "node:path"
 import { embed as productionEmbed } from "../lib/model/embed.ts"
 import {
   isKbRelPath,
@@ -7,7 +5,8 @@ import {
   readKbFileBoundedNoFollow,
   safeKbAbsAt,
 } from "../lib/knowledge/kb-path.ts"
-import { splitCompactedFaq } from "../lib/knowledge/reflection/compact-chunks.ts"
+import { listKbCorpusRelPaths } from "../lib/knowledge/kb-corpus.ts"
+import { splitCompactedFaq } from "../lib/knowledge/reflection/kb-chunker.ts"
 
 export interface CorpusFile {
   path: string
@@ -104,16 +103,13 @@ export function auditCorpusFiles(
 }
 
 export function readMarkdownCorpus(root: string): CorpusFile[] {
-  const rootAbs = root
-  const rootStat = lstatSync(rootAbs)
-  if (!rootStat.isDirectory() || rootStat.isSymbolicLink())
-    throw new Error("知识库审计根目录必须是非 symlink 目录")
-  const files = readdirSync(rootAbs, { recursive: true })
-    .map((entry) => String(entry).split(sep).join("/"))
-    .filter((entry) => isKbRelPath(entry) && entry.endsWith(".md"))
-    .sort()
-  return files.map((path) => {
-    const safe = safeKbAbsAt(rootAbs, path)
+  const listed = listKbCorpusRelPaths(root, {
+    onUnsafe: "throw",
+    accept: (rel) => isKbRelPath(rel) && rel.endsWith(".md"),
+    sort: true,
+  })
+  return listed.files.map((path) => {
+    const safe = safeKbAbsAt(listed.root, path)
     if (!safe) throw new Error(`知识库审计路径不安全: ${path}`)
     const read = readKbFileBoundedNoFollow(safe, MAX_KB_FILE_BYTES)
     if (!read) throw new Error(`无法安全读取知识库审计文件: ${path}`)
@@ -187,7 +183,8 @@ function cosineDistance(a: Float32Array, b: Float32Array): number {
     aa += a[i] * a[i]
     bb += b[i] * b[i]
   }
-  if (!Number.isFinite(dot) || aa === 0 || bb === 0) return Number.POSITIVE_INFINITY
+  if (!Number.isFinite(dot) || aa === 0 || bb === 0)
+    return Number.POSITIVE_INFINITY
   return 1 - dot / Math.sqrt(aa * bb)
 }
 
@@ -250,7 +247,10 @@ async function main(): Promise<void> {
         root,
         structure,
         tokenizer: tokens,
-        embedding: { model: "Xenova/bge-small-zh-v1.5", expectedDimension: 512 },
+        embedding: {
+          model: "Xenova/bge-small-zh-v1.5",
+          expectedDimension: 512,
+        },
         retrieval,
         note: "read-only; production ingest and persistent DB writes were not run",
       },
@@ -261,7 +261,7 @@ async function main(): Promise<void> {
   if (structure.status !== "PASS" || tokens.overLimit > 0) process.exitCode = 1
 }
 
-if (process.argv[1]?.endsWith("audit-kb-quality-recovery.ts")) {
+if (process.argv[1]?.endsWith("audit-kb-quality.ts")) {
   main().catch((error) => {
     console.error(error)
     process.exitCode = 1
