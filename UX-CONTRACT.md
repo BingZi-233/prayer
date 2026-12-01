@@ -33,15 +33,15 @@
 
 ## Canonical UI Map
 
-| Capability      | Canonical owner            | Source of truth                  | Allowed variants                         | Verification         |
-| --------------- | -------------------------- | -------------------------------- | ---------------------------------------- | -------------------- |
-| Table Selection | 当前无选择型表格           | 不适用                           | 不得暗加批量选择                         | 新需求时单独定义     |
-| Select/Listbox  | `components/ui/select.tsx` | 共享组件                         | authored                                 | 打开态、键盘、窄屏   |
-| Date            | 当前后台无日期输入         | 不适用                           | 新需求时明确 native/authored             | locale + keyboard    |
-| Form            | 现有 Field / schema 模式   | 共享组件与 API schema            | create / edit；自定义校验用 `noValidate` | 验证与失败路径       |
-| Scrollbar       | 应用内容区与 `TableShell`  | `app/globals.css` / `TableShell` | 仅几何例外                               | 窄屏与滚动           |
-| Toast           | `sonner` + 根 `Toaster`    | `app/layout.tsx`                 | success / error / info                   | live-region / 浏览器 |
-| CRUD            | API + 各领域页面           | API 契约与共享 dialog/button     | return / stay-inline                     | 全流程测试           |
+| Capability      | Canonical owner                             | Source of truth                  | Allowed variants                             | Verification               |
+| --------------- | ------------------------------------------- | -------------------------------- | -------------------------------------------- | -------------------------- |
+| Table Selection | `components/ui/checkbox.tsx` + 反思待审列表 | 反思页当前页待审条目多选         | 仅 pending 条目可批量通过/驳回；逐条操作保留 | 当前页、键盘、批量结果刷新 |
+| Select/Listbox  | `components/ui/select.tsx`                  | 共享组件                         | authored                                     | 打开态、键盘、窄屏         |
+| Date            | 当前后台无日期输入                          | 不适用                           | 新需求时明确 native/authored                 | locale + keyboard          |
+| Form            | 现有 Field / schema 模式                    | 共享组件与 API schema            | create / edit；自定义校验用 `noValidate`     | 验证与失败路径             |
+| Scrollbar       | 应用内容区与 `TableShell`                   | `app/globals.css` / `TableShell` | 仅几何例外                                   | 窄屏与滚动                 |
+| Toast           | `sonner` + 根 `Toaster`                     | `app/layout.tsx`                 | success / error / info                       | live-region / 浏览器       |
+| CRUD            | API + 各领域页面                            | API 契约与共享 dialog/button     | return / stay-inline                         | 全流程测试                 |
 
 ## Component behavior
 
@@ -57,16 +57,18 @@
 - Exploratory lists: 当前无此契约。
 - URL state: 只有 API 明确支持时才将筛选、排序和页码写入 URL。
 - Page size: 由 API 限制；审计页当前最多显示最近 100 条和最多 100 条未结束记录。
+- Reflection moderation: `/api/reflection` supplies `page/pageSize`; the page uses a 25-row window, keeps selection on the current page, and refreshes counts after a batch result.
 - Empty/no-results/error/loading treatment: 统一使用 `DataState`，首屏 Skeleton、错误可重试、空态说明数据何时出现。
 - Back/scroll restoration: 由浏览器与 Next 路由保留；新页面不引入自定义滚动容器之外的状态。
 
 ## Flow ledger
 
-| Operation              | Trigger                | Pending                         | Success destination | Success feedback                 | Failure recovery                                                     | Focus outcome      | Source ref                                                                |
-| ---------------------- | ---------------------- | ------------------------------- | ------------------- | -------------------------------- | -------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------- |
-| Read audit window      | 进入审计页 / 30 秒刷新 | 首屏 Skeleton；后台刷新保留数据 | 当前页              | 最新状态直接显示                 | `DataState` 的重试；未结束事件需核对仍在执行与异常路径               | 重试按钮或当前表格 | `app/api/audit/route.ts`                                                  |
-| Admin mutation         | 各已有管理页           | 按原页面的忙碌状态              | 原页面或既有列表    | API 终结结果                     | 失败不伪称成功；检查审计页的 started/partial                         | 维持原页面契约     | `lib/core/admin-audit-route.ts`                                           |
-| Reflection maintenance | 自动或单条升格         | 提交后保持忙碌，轮询后台任务    | 当前页              | 服务端最终结果，202 仅表示已接收 | 查询中断或任务记录缺失时显示结果待确认，先刷新并核对审计，不自动重发 | 保持当前操作位置   | `lib/core/admin-jobs.ts`、`components/admin/reflection/request-action.ts` |
+| Operation              | Trigger                                | Pending                         | Success destination | Success feedback                 | Failure recovery                                                     | Focus outcome      | Source ref                                                                             |
+| ---------------------- | -------------------------------------- | ------------------------------- | ------------------- | -------------------------------- | -------------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
+| Read audit window      | 进入审计页 / 30 秒刷新                 | 首屏 Skeleton；后台刷新保留数据 | 当前页              | 最新状态直接显示                 | `DataState` 的重试；未结束事件需核对仍在执行与异常路径               | 重试按钮或当前表格 | `app/api/audit/route.ts`                                                               |
+| Admin mutation         | 各已有管理页                           | 按原页面的忙碌状态              | 原页面或既有列表    | API 终结结果                     | 失败不伪称成功；检查审计页的 started/partial                         | 维持原页面契约     | `lib/core/admin-audit-route.ts`                                                        |
+| Reflection maintenance | 自动或单条升格                         | 提交后保持忙碌，轮询后台任务    | 当前页              | 服务端最终结果，202 仅表示已接收 | 查询中断或任务记录缺失时显示结果待确认，先刷新并核对审计，不自动重发 | 保持当前操作位置   | `lib/core/admin-jobs.ts`、`components/admin/reflection/request-action.ts`              |
+| Reflection moderation  | 当前页选择 pending 条目后批量通过/驳回 | 按钮保持忙碌，禁止重复提交      | 当前页并刷新计数    | 服务端批量结果                   | 冲突或结果未知时刷新并提示重新核对                                   | 保持当前页         | `app/api/reflection/route.ts`、`components/admin/reflection/use-reflection-actions.ts` |
 
 ## Navigation and responsive behavior
 

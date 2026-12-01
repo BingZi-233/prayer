@@ -303,6 +303,11 @@ export class Repo {
   ) {
     return this.reflection.setReflectionStatus(...args)
   }
+  setReflectionStatuses(
+    ...args: Parameters<ReflectionRepository["setReflectionStatuses"]>
+  ) {
+    return this.reflection.setReflectionStatuses(...args)
+  }
   setReviewState(...args: Parameters<ReflectionRepository["setReviewState"]>) {
     return this.reflection.setReviewState(...args)
   }

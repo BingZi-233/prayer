@@ -21,11 +21,26 @@ function chatKey(channel: string, chatId: string): string {
   return `${channel}:${chatId}`
 }
 
+const DEFAULT_PAGE_SIZE = 25
+const MAX_PAGE_SIZE = 100
+const MAX_BATCH_REVIEW = 100
+
+function queryPositiveInt(value: string | null, fallback: number): number {
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
 // 反思专页:节奏配置 + 每群进度(游标/滞后/缓冲/沉淀数) + 沉淀条目列表
 export async function GET(req?: Request): Promise<NextResponse> {
   try {
-    const statusParam = req ? new URL(req.url).searchParams.get("status") : null
+    const searchParams = req ? new URL(req.url).searchParams : null
+    const statusParam = searchParams?.get("status") ?? null
     const statusFilter = reflectionStatusSchema.safeParse(statusParam)
+    const requestedPage = queryPositiveInt(searchParams?.get("page") ?? null, 1)
+    const pageSize = Math.min(
+      MAX_PAGE_SIZE,
+      queryPositiveInt(searchParams?.get("pageSize") ?? null, DEFAULT_PAGE_SIZE)
+    )
     const { cfg, repo } = getAppContext()
     const now = Date.now()
 
@@ -33,14 +48,21 @@ export async function GET(req?: Request): Promise<NextResponse> {
     // 条目列表仍需展示,但只带预览截断(SQL 内截断):全文按需走
     // /api/reflection/entries/[id],3 秒轮询不背全量全文
     // SQL 层只取最近一页摘要;全文仍可通过 entries/[id] 按需读取。
-    // status 过滤在 SQL 层完成,避免老待审被 500 条上限截断而看不到
+    const counts = repo.countReflectionsByStatus()
+    const total = statusFilter.success
+      ? counts[statusFilter.data]
+      : Object.values(counts).reduce((sum, count) => sum + count, 0)
+    const totalPages = total === 0 ? 0 : Math.ceil(total / pageSize)
+    const page = totalPages === 0 ? 1 : Math.min(requestedPage, totalPages)
+
+    // status 过滤与分页都在 SQL 层完成,避免老待审被窗口截断而看不到
     const entries = repo.reflectionEntrySummaries(
       300,
       200,
-      500,
-      statusFilter.success ? statusFilter.data : undefined
+      pageSize,
+      statusFilter.success ? statusFilter.data : undefined,
+      (page - 1) * pageSize
     )
-    const counts = repo.countReflectionsByStatus()
 
     const enabled = listEnabledChats(cfg)
     const ids = new Set<string>([
@@ -97,6 +119,12 @@ export async function GET(req?: Request): Promise<NextResponse> {
         groups,
         entries: entryRows,
         counts,
+        pagination: {
+          page,
+          pageSize,
+          total,
+          totalPages,
+        },
       })
     )
   } catch (err) {
@@ -109,12 +137,30 @@ const reflectionStatusSchema = z.enum([
   "approved",
   "rejected",
   "promoted",
+  "history",
 ])
 
-const patchSchema = z.object({
-  id: z.number(),
-  action: z.enum(["approve", "reject", "promote"]),
-})
+const reflectionIdSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER)
+
+const singlePatchSchema = z
+  .object({
+    id: reflectionIdSchema,
+    action: z.enum(["approve", "reject", "promote"]),
+  })
+  .strict()
+
+const batchPatchSchema = z
+  .object({
+    ids: z.array(reflectionIdSchema).min(1).max(MAX_BATCH_REVIEW),
+    action: z.enum(["approve", "reject"]),
+  })
+  .strict()
+
+const patchSchema = z.union([singlePatchSchema, batchPatchSchema])
 
 const reflectionAuditAction = {
   approve: "reflection.approve",
@@ -122,11 +168,93 @@ const reflectionAuditAction = {
   promote: "reflection.entry_promote",
 } as const
 
-function reflectionMutationFailure(err: unknown): NextResponse {
+const reflectionBatchAuditAction = {
+  approve: "reflection.batch.approve",
+  reject: "reflection.batch.reject",
+} as const
+
+function reflectionMutationFailure(
+  err: unknown,
+  scope = "reflection-promote"
+): NextResponse {
   // Keep manual failures on the error bus even when the audit wrapper receives
   // a returned 500 response instead of a thrown exception.
-  emitErrorSafely({ scope: "reflection-promote", err, userVisible: false })
+  emitErrorSafely({ scope, err, userVisible: false })
   return NextResponse.json(fail(safeApiError(err)), { status: 500 })
+}
+
+async function runBatchReview(
+  ids: readonly number[],
+  action: "approve" | "reject",
+  method: "PATCH" | "POST"
+): Promise<NextResponse> {
+  const status = action === "approve" ? "approved" : "rejected"
+  const uniqueIds = [...new Set(ids)]
+  return withKbMutationLock(async () => {
+    const { repo: r } = getAppContext()
+    return withAdminMutationAudit(
+      r,
+      {
+        action: reflectionBatchAuditAction[action],
+        route: "/api/reflection",
+        method,
+      },
+      () => {
+        try {
+          // 批量入口只处理仍处于 pending 的条目;BEGIN IMMEDIATE 内校验后统一提交,
+          // 避免多管理员并发时把另一人的新结论静默覆盖。
+          const result = r.setReflectionStatuses(uniqueIds, status, "pending")
+          if (result.missingIds.length || result.conflictIds.length)
+            return NextResponse.json(
+              fail("部分条目已被删除或处理，请刷新后重试"),
+              { status: 409 }
+            )
+          return NextResponse.json(
+            ok({
+              action,
+              status,
+              ids: result.updatedIds,
+              updated: result.updatedIds.length,
+            })
+          )
+        } catch (err) {
+          return reflectionMutationFailure(err, "reflection-review")
+        }
+      }
+    )
+  })
+}
+
+async function parseBatchBody(
+  req: NextRequest
+): Promise<
+  | { ok: true; ids: number[]; action: "approve" | "reject" }
+  | { ok: false; response: NextResponse }
+> {
+  const body = await readJsonBody(req)
+  if (body === REQUEST_BODY_TOO_LARGE)
+    return {
+      ok: false,
+      response: NextResponse.json(fail("请求体过大"), { status: 413 }),
+    }
+  const parsed = batchPatchSchema.safeParse(body)
+  if (!parsed.success)
+    return {
+      ok: false,
+      response: NextResponse.json(fail("参数非法"), { status: 400 }),
+    }
+  return { ok: true, ids: parsed.data.ids, action: parsed.data.action }
+}
+
+// 批量审核别名:保留 PATCH 资源语义的同时,为客户端提供明确的批量入口。
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  try {
+    const parsed = await parseBatchBody(req)
+    if (!parsed.ok) return parsed.response
+    return await runBatchReview(parsed.ids, parsed.action, "POST")
+  } catch (err) {
+    return reflectionMutationFailure(err, "reflection-review")
+  }
 }
 
 // 驳回 / 恢复入库 / 升格为正式 FAQ 文档(新沉淀默认 pending,approve 后才进检索)
@@ -138,6 +266,9 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const parsed = patchSchema.safeParse(body)
     if (!parsed.success)
       return NextResponse.json(fail("参数非法"), { status: 400 })
+    if ("ids" in parsed.data)
+      return await runBatchReview(parsed.data.ids, parsed.data.action, "PATCH")
+
     const { id, action } = parsed.data
 
     if (action !== "promote") {

@@ -17,14 +17,23 @@ import { runReflectionAction } from "./request-action"
 export function useReflectionActions() {
   // 状态筛选在服务端 SQL 层过滤;切换即换轮询 url
   const [statusFilter, setStatusFilter] = useState<EntryStatus | null>(null)
+  const [page, setPage] = useState(1)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
+  const [batchActing, setBatchActing] = useState<"approve" | "reject" | null>(
+    null
+  )
+  const pageSize = 25
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+  if (statusFilter) query.set("status", statusFilter)
   const {
     data: d,
     error,
     loading,
     refresh,
-  } = usePolling<Data>(
-    statusFilter ? `/api/reflection?status=${statusFilter}` : "/api/reflection"
-  )
+  } = usePolling<Data>(`/api/reflection?${query.toString()}`)
   const [promoteBusy, setPromoteBusy] = useState(false)
   const [acting, setActing] = useState<number | null>(null)
   const lifecycle = useRef<AbortController | null>(null)
@@ -40,6 +49,45 @@ export function useReflectionActions() {
   const willPromote = d
     ? approvedCount >= d.config.promoteMinEntries && d.config.promoteMs > 0
     : false
+  const selectableIds = (d?.entries ?? [])
+    .filter((e) => (e.status ?? "approved") === "pending")
+    .map((e) => e.id)
+  const selectableSet = new Set(selectableIds)
+  const allSelected =
+    selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id))
+  const selectedCount = selectableIds.filter((id) => selectedIds.has(id)).length
+
+  function changeStatusFilter(value: EntryStatus | null) {
+    setStatusFilter(value)
+    setPage(1)
+    setSelectedIds(new Set())
+  }
+
+  function changePage(next: number) {
+    setPage(Math.max(1, next))
+    setSelectedIds(new Set())
+  }
+
+  function selectPage(checked: boolean) {
+    setSelectedIds((previous) => {
+      const next = new Set(previous)
+      for (const id of selectableIds) {
+        if (checked) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+
+  function selectEntry(id: number, checked: boolean) {
+    if (!selectableSet.has(id)) return
+    setSelectedIds((previous) => {
+      const next = new Set(previous)
+      if (checked) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
 
   async function autoPromote() {
     const controller = lifecycle.current
@@ -83,7 +131,13 @@ export function useReflectionActions() {
 
   async function act(id: number, action: "approve" | "reject" | "promote") {
     const controller = lifecycle.current
-    if (!controller || controller.signal.aborted) return
+    if (
+      !controller ||
+      controller.signal.aborted ||
+      batchActing != null ||
+      acting != null
+    )
+      return
     setActing(id)
     try {
       const init = {
@@ -120,7 +174,63 @@ export function useReflectionActions() {
       if (!controller.signal.aborted)
         toast.error(e instanceof Error ? e.message : String(e))
     } finally {
-      if (!controller.signal.aborted) setActing(null)
+      if (!controller.signal.aborted) {
+        setSelectedIds((previous) => {
+          if (!previous.has(id)) return previous
+          const next = new Set(previous)
+          next.delete(id)
+          return next
+        })
+        setActing(null)
+      }
+    }
+  }
+
+  async function batchAct(action: "approve" | "reject") {
+    const controller = lifecycle.current
+    const ids = selectableIds.filter((id) => selectedIds.has(id))
+    if (
+      !controller ||
+      controller.signal.aborted ||
+      ids.length === 0 ||
+      batchActing != null ||
+      acting != null
+    )
+      return
+    setBatchActing(action)
+    try {
+      const r = await fetchApi<{ updated: number }>("/api/reflection", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids, action }),
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(30_000),
+        ]),
+      })
+      if (controller.signal.aborted) return
+      if (r.ok)
+        toast.success(
+          action === "approve"
+            ? `已批量审核入库 ${r.data.updated} 条`
+            : `已批量驳回 ${r.data.updated} 条`
+        )
+      else toast.error(r.error || "批量操作失败")
+    } catch (e) {
+      if (!controller.signal.aborted)
+        toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      if (!controller.signal.aborted) {
+        // 成功、冲突或结果未知都刷新一次,让计数和当前页回到服务端事实。
+        try {
+          await refresh({ force: true })
+        } finally {
+          if (!controller.signal.aborted) {
+            setSelectedIds(new Set())
+            setBatchActing(null)
+          }
+        }
+      }
     }
   }
 
@@ -131,10 +241,21 @@ export function useReflectionActions() {
     refresh,
     promoteBusy,
     acting,
+    batchActing,
     approvedCount,
     pendingCount,
     statusFilter,
-    setStatusFilter,
+    setStatusFilter: changeStatusFilter,
+    page,
+    setPage: changePage,
+    pageSize,
+    selectedIds,
+    selectedCount,
+    selectableIds,
+    allSelected,
+    selectPage,
+    selectEntry,
+    batchAct,
     willPromote,
     autoPromote,
     act,

@@ -12,6 +12,8 @@ export interface Entry {
   content: string
   /** 全文长度;大于 content.length 说明列表给的是预览截断,全文按需拉详情 */
   contentLen?: number
+  channel?: string | null
+  chatId?: string | null
   groupId: number | null
   ts: number | null
   question: string | null
@@ -33,7 +35,16 @@ export interface EntryDetail {
   reviewAttempts?: number
   reviewNote?: string | null
 }
-export type EntryStatus = "pending" | "approved" | "rejected" | "promoted"
+export type EntryStatus =
+  "pending" | "approved" | "rejected" | "promoted" | "history"
+
+export interface Pagination {
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+}
+
 export interface Data {
   config: {
     scanMs: number
@@ -46,6 +57,7 @@ export interface Data {
   }
   groups: GroupRow[]
   entries: Entry[]
-  /** 各审核状态的条数(不受列表筛选与 500 条上限影响) */
+  /** 各审核状态的条数(不受当前页窗口影响) */
   counts: Record<EntryStatus, number>
+  pagination: Pagination
 }
