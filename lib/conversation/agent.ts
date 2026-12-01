@@ -19,7 +19,11 @@ import {
   type AssistantTextState,
 } from "../model/final-text"
 import { buildDefaultSystem, DEFAULT_SYSTEM } from "../model/system-prompt"
-import { isToolAllowed, denyMessage, CS_KB_TOOL } from "../model/tool-policy"
+import {
+  CS_KB_TOOL,
+  configuredToolAllowlist,
+  toolDecision,
+} from "../model/tool-policy"
 
 // 当前消息的会话上下文(orchestrator/poller 绑定,透传给 run;工具改由 cs 插件承载后当前未使用,保留签名)
 export interface ToolContext {
@@ -171,17 +175,17 @@ export class Agent {
             path: p,
           })),
           // 单一放行出口:不用 allowedTools 预授权(bare 名会 shadow canUseTool),全部工具落到此回调
-          // 白名单判定见 isToolAllowed;未命中一律拒绝(headless 不弹交互授权)
+          // 白名单判定见 toolDecision;未命中一律拒绝(headless 不弹交互授权)
           canUseTool: async (
             toolName: string,
             input: Record<string, unknown>
           ) => {
-            if (isToolAllowed(toolName, input)) {
+            const decision = toolDecision(toolName, configuredToolAllowlist())
+            if (decision.behavior === "allow") {
               return { behavior: "allow" as const, updatedInput: input }
             }
             // 精准拒因 message:笼统的"未授权"会让模型误以为是语法问题、换参数重试,
             // 白烧 turn 直到 maxTurns。明确"停手 + 改走 kb_search/技能"堵掉 deny 循环。
-            const message = denyMessage(toolName)
             // 走结构化 logger(带 scope/会话定位):裸 console 会把群友可控的
             // tool input 原样投进 ring buffer,且无定位元数据;截断防刷屏
             logger.warn(`[agent] 拒绝工具调用: ${toolName}`, {
@@ -191,7 +195,7 @@ export class Agent {
               sessionKey: ctx.sessionKey,
               raw: JSON.stringify(input).slice(0, 120),
             })
-            return { behavior: "deny" as const, message }
+            return decision
           },
           resume: resumeId,
           maxTurns: 20,

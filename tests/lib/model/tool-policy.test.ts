@@ -5,10 +5,12 @@ import {
   PACKY_TOOL,
   PACKY_TOOL_ID,
   configuredToolAllowlist,
+  denyMessage,
   isToolAllowed,
   mcpToolFullName,
   mcpToolShortName,
   mcpToolSuffix,
+  toolDecision,
 } from "@/lib/model/tool-policy"
 
 describe("mcp 工具名派生", () => {
@@ -68,5 +70,17 @@ describe("isToolAllowed", () => {
     expect(isToolAllowed("Write", { file_path: "/x" })).toBe(false)
     expect(isToolAllowed("Task", {})).toBe(false)
     expect(isToolAllowed("Edit", { file_path: "/x" })).toBe(false)
+  })
+})
+
+describe("toolDecision", () => {
+  it("命中 allowlist → allow,否则 deny+message;不记账", () => {
+    const allow = new Set([CS_KB_TOOL, "Skill"])
+    expect(toolDecision("Skill", allow)).toEqual({ behavior: "allow" })
+    expect(toolDecision(CS_KB_TOOL, allow)).toEqual({ behavior: "allow" })
+    expect(toolDecision("Bash", allow)).toEqual({
+      behavior: "deny",
+      message: denyMessage("Bash"),
+    })
   })
 })

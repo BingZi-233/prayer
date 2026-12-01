@@ -116,3 +116,15 @@ export function isToolAllowed(
 export function denyMessage(toolName: string): string {
   return `${toolName} 不可用(未在放行白名单)。改用已安装的知识库或业务工具获取信息。`
 }
+
+export type ToolDecision =
+  { behavior: "allow" } | { behavior: "deny"; message: string }
+
+/** 纯判定:日志、bumpTool 记账留调用方。 */
+export function toolDecision(
+  name: string,
+  allowlist: ReadonlySet<string>
+): ToolDecision {
+  if (allowlist.has(name)) return { behavior: "allow" }
+  return { behavior: "deny", message: denyMessage(name) }
+}
