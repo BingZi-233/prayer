@@ -188,4 +188,29 @@ describe("群聊线程", () => {
     const chars = formatThreadContext(kept, "当前").length
     expect(chars).toBeLessThan(THREAD_CONTEXT_MAX_CHARS + 80)
   })
+
+  it("该用户较早的话在大量更新的长发言之后仍保留", () => {
+    const turns: ThreadTurn[] = [
+      { at: 1, speaker: "user", text: `走代理一直超时${"。".repeat(100)}` },
+      { at: 2, speaker: "user", text: `换了节点也一样${"。".repeat(100)}` },
+    ]
+    for (let i = 0; i < 10; i++) {
+      turns.push({
+        at: 10 + i,
+        speaker: i % 2 ? "admin" : "other",
+        text: `长发言${i}${"啊".repeat(400)}`,
+      })
+    }
+    const kept = selectThreadTurns(turns)
+    const texts = kept.map((t) => t.text)
+    expect(texts.some((t) => t.startsWith("走代理一直超时"))).toBe(true)
+    expect(texts.some((t) => t.startsWith("换了节点也一样"))).toBe(true)
+    // 先丢旧的他人发言，留下的他人发言是最新的
+    const others = kept.filter((t) => t.speaker !== "user")
+    expect(others.length).toBeGreaterThan(0)
+    expect(others.at(-1)?.text.startsWith("长发言9")).toBe(true)
+    expect(kept.map((t) => t.at)).toEqual(
+      [...kept.map((t) => t.at)].sort((a, b) => a - b)
+    )
+  })
 })

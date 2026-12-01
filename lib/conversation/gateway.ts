@@ -14,7 +14,7 @@ import {
   HELP_KEYWORDS,
 } from "./command-keywords"
 import {
-  THREAD_FETCH_LIMIT,
+  THREAD_USER_LINES,
   THREAD_OTHER_LINES,
   THREAD_WINDOW_MS,
   assembleThread,
@@ -187,13 +187,12 @@ export function registerGateway(deps: GatewayDeps): () => void {
         repo.priorSince(sessionKey),
         Date.now() - THREAD_WINDOW_MS
       )
-      const messages = repo.recentThreadMessages(
-        channel,
-        chatId,
-        since,
-        THREAD_FETCH_LIMIT,
-        { excludeMessageId: messageId }
-      )
+      const messages = repo.recentThreadMessages(channel, chatId, since, {
+        userId,
+        userLimit: THREAD_USER_LINES,
+        otherLimit: THREAD_OTHER_LINES,
+        excludeMessageId: messageId,
+      })
       const botReplies = repo.recentBotReplies(
         channel,
         chatId,

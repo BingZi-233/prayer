@@ -8,7 +8,7 @@ import {
   PROACTIVE_SUFFIX,
 } from "../../model/prompt"
 import {
-  THREAD_FETCH_LIMIT,
+  THREAD_USER_LINES,
   THREAD_OTHER_LINES,
   THREAD_WINDOW_MS,
   assembleThread,
@@ -197,6 +197,7 @@ async function scanOnce(d: Resolved): Promise<void> {
         string,
         {
           text: string
+          lastText: string
           questionTs: number
           messageId: string | null
           rowId: number
@@ -206,6 +207,7 @@ async function scanOnce(d: Resolved): Promise<void> {
         const prev = byUser.get(r.userId)
         byUser.set(r.userId, {
           text: prev ? `${prev.text}\n${r.text}` : r.text,
+          lastText: r.text,
           questionTs: r.createdAt,
           messageId: r.messageId, // 代表 = band 内最后一条,引用它
           rowId: r.id,
@@ -215,7 +217,10 @@ async function scanOnce(d: Resolved): Promise<void> {
       let hits = 0
       let candidates = 0
       let capped = false
-      for (const [userId, { text, questionTs, messageId, rowId }] of byUser) {
+      for (const [
+        userId,
+        { text, lastText, questionTs, messageId, rowId },
+      ] of byUser) {
         if (hits >= d.maxPerScan) {
           capped = true
           break
@@ -236,20 +241,20 @@ async function scanOnce(d: Resolved): Promise<void> {
         }
         // 预算统计的是实际进入判定/生成门的候选,而不是被前置压制的消息。
         candidates++
-        // 上文：此人已处理过的话、群管/群友、客服上一轮。当前 band 里此人的句子留在 text。
+        // 上文：此人此前的话（含 band 内较早几句）、群管/群友、客服上一轮，按时间交错。
+        // 只有代表句（band 内最后一句）当作【当前消息】，否则群管插在中间的回复会被排到用户追问之前。
         let promptBody = text
         try {
           const since = Math.max(
             d.repo.priorSince(key),
             questionTs - THREAD_WINDOW_MS
           )
-          const messages = d.repo.recentThreadMessages(
-            channel,
-            chatId,
-            since,
-            THREAD_FETCH_LIMIT,
-            { untilTs: questionTs }
-          )
+          const messages = d.repo.recentThreadMessages(channel, chatId, since, {
+            userId,
+            userLimit: THREAD_USER_LINES,
+            otherLimit: THREAD_OTHER_LINES,
+            untilTs: questionTs,
+          })
           const botReplies = d.repo.recentBotReplies(
             channel,
             chatId,
@@ -262,9 +267,9 @@ async function scanOnce(d: Resolved): Promise<void> {
               messages,
               botReplies,
               userId,
-              omitUserAfterTs: cursor,
+              omitUserAfterTs: questionTs - 1,
             }),
-            text
+            lastText
           )
         } catch (err) {
           emitErrorSafely({

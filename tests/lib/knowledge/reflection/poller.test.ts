@@ -342,6 +342,21 @@ describe("reflection-poller runScan", () => {
     expect(captured).toContain("<CHAT_RECORDS_JSONL>")
   })
 
+  it("客服留痕不进转录，也不占 windowMax 把真人客服挤出去", async () => {
+    seed(100, 200, "member", "怎么退款?", NOW - 9000)
+    for (let i = 0; i < 5; i++)
+      seed(100, 0, "bot", `客服自动答${i}`, NOW - 8000 + i)
+    seed(100, 201, "admin", "在我的订单页点退款", NOW - 7000)
+    let captured = ""
+    const qf = (args: { prompt: string }) => {
+      captured = args.prompt
+      return fakeQuery({ items: [] })()
+    }
+    await runScan(opts({ queryFn: qf as never, windowMax: 2 }))
+    expect(captured).toContain("在我的订单页点退款")
+    expect(captured).not.toContain("客服自动答")
+  })
+
   it("prompt 注入已有知识库片段,供 LLM 去重", async () => {
     repo.insertKbEntry(
       "faq/refund.md",

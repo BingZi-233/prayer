@@ -52,7 +52,6 @@ export function formatPriorContext(
 
 /** 跟丢追问的窗口：再早的群聊对「还是这样」已经帮不上忙，也避免灌进整段 2 小时缓冲。 */
 export const THREAD_WINDOW_MS = 45 * 60_000
-export const THREAD_FETCH_LIMIT = 30
 export const THREAD_USER_LINES = 4
 export const THREAD_OTHER_LINES = 6
 export const THREAD_CONTEXT_MAX_CHARS = 1800
@@ -145,24 +144,27 @@ function threadLineCost(turn: ThreadTurn): number {
   return THREAD_LABEL[turn.speaker].length + turn.text.length + 4
 }
 
+/** 超预算时先丢最旧的他人发言，该用户的话最后才丢。 */
 function clipThreadTurns(
   turns: ThreadTurn[],
   maxChars: number,
   lineMax: number
 ): ThreadTurn[] {
-  const normalized = turns
+  const kept = turns
     .map((t) => ({ ...t, text: normalizeLine(t.text, lineMax) }))
     .filter((t) => t.text.length > 0)
-  let kept = normalized
-  const cost = (list: ThreadTurn[]) =>
-    list.reduce((sum, t) => sum + threadLineCost(t), 0)
-  while (kept.length > 1 && cost(kept) > maxChars) kept = kept.slice(1)
-  if (kept.length === 1 && cost(kept) > maxChars) {
+  let total = kept.reduce((sum, t) => sum + threadLineCost(t), 0)
+  while (kept.length > 1 && total > maxChars) {
+    const other = kept.findIndex((t) => t.speaker !== "user")
+    const [dropped] = kept.splice(other === -1 ? 0 : other, 1)
+    total -= threadLineCost(dropped)
+  }
+  if (kept.length === 1 && total > maxChars) {
     const only = kept[0]
     const room = Math.max(1, maxChars - THREAD_LABEL[only.speaker].length - 4)
     const text =
       only.text.length > room ? `${only.text.slice(0, room - 1)}…` : only.text
-    kept = [{ ...only, text }]
+    return [{ ...only, text }]
   }
   return kept
 }

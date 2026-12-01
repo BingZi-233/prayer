@@ -565,6 +565,86 @@ describe("repo 主动兜底支持", () => {
     expect(rows[0]).toMatchObject({ userId: "200", createdAt: 200 })
   })
 
+  it("recentThreadMessages:该用户与他人分别限额,untilTs/excludeMessageId 生效,升序", () => {
+    const r = mk()
+    const seed = (
+      uid: string,
+      role: string | null,
+      text: string,
+      at: number,
+      mid: string | null = null
+    ) =>
+      (r as unknown as { db: Database.Database }).db
+        .prepare(
+          "INSERT INTO group_messages (channel,group_id,user_id,sender_role,text,created_at,message_id) VALUES (?,?,?,?,?,?,?)"
+        )
+        .run("qq", "100", uid, role, text, at, mid)
+    seed("200", "member", "太早", 50)
+    seed("200", "member", "用户问1", 100)
+    seed("200", "member", "用户问2", 110)
+    for (let i = 0; i < 10; i++) seed("300", "member", `闲聊${i}`, 200 + i)
+    seed("bot", "bot", "客服答", 250)
+    seed("200", "member", "当前这句", 300, "m-cur")
+    seed("200", "member", "之后才说", 400)
+    seed("200", "member", "   ", 260)
+    const rows = r.recentThreadMessages("qq", "100", 60, {
+      userId: "200",
+      userLimit: 4,
+      otherLimit: 3,
+      untilTs: 350,
+      excludeMessageId: "m-cur",
+    })
+    expect(rows.map((m) => m.text)).toEqual([
+      "用户问1",
+      "用户问2",
+      "闲聊8",
+      "闲聊9",
+      "客服答",
+    ])
+    expect(rows.at(-1)?.senderRole).toBe("bot")
+  })
+
+  it("recentBotReplies:只取 sent/pending,按时间升序", () => {
+    const r = mk()
+    const db = (r as unknown as { db: Database.Database }).db
+    const add = (
+      answer: string,
+      status: "sent" | "pending" | "failed",
+      at: number
+    ) => {
+      const id = r.insertProactiveReply("qq", "100", "200", "q", answer, {
+        deliveryStatus: status,
+      })
+      db.prepare(
+        "UPDATE proactive_replies SET created_at = ? WHERE id = ?"
+      ).run(at, id)
+    }
+    add("已发", "sent", 100)
+    add("失败", "failed", 200)
+    add("待发", "pending", 300)
+    add("太新", "sent", 900)
+    expect(r.recentBotReplies("qq", "100", 0, 500, 10)).toEqual([
+      { text: "已发", createdAt: 100 },
+      { text: "待发", createdAt: 300 },
+    ])
+  })
+
+  it("groupReflectionWindow:排除客服留痕", () => {
+    const r = mk()
+    const seed = (uid: string, role: string | null, text: string, at: number) =>
+      (r as unknown as { db: Database.Database }).db
+        .prepare(
+          "INSERT INTO group_messages (channel,group_id,user_id,sender_role,text,created_at) VALUES (?,?,?,?,?,?)"
+        )
+        .run("qq", "100", uid, role, text, at)
+    seed("200", "member", "问", 90)
+    seed("bot", "bot", "旧客服答", 95)
+    seed("bot", "bot", "新客服答", 150)
+    seed("201", "admin", "群管答", 160)
+    const rows = r.groupReflectionWindow("qq", "100", 100, 500, 5, 1)
+    expect(rows.map((m) => m.text)).toEqual(["问", "群管答"])
+  })
+
   it("bufferGroupMessage:存 messageId 并由 groupMemberMessagesBetween 带出;缺省 → null", () => {
     const r = mk()
     r.bufferGroupMessage("qq", "100", "200", "member", "带 id", "8001")
