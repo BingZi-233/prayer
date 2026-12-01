@@ -5,6 +5,7 @@
 
 import type { ChannelId } from "@/lib/core/chat/types"
 import { canonicalDbPath } from "@/lib/core/db/path"
+import { sharedDb } from "@/lib/core/db/shared"
 import {
   createSqliteNameCachePersistence,
   type GroupNameRow,
@@ -270,13 +271,10 @@ export function getNameCache(): NameCache {
   if (g.__nameCache) return g.__nameCache
   const cache = new NameCache()
   try {
-    // 延迟 require,避免纯内存单测强依赖 native better-sqlite3 初始化顺序;
-    // 合法 require:此处必须在运行时按需加载,不能提为顶层静态 import
-    const mod =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require("@/lib/core/db/shared") as typeof import("@/lib/core/db/shared")
+    // 必须静态 import:Next 生产包里 db/shared 是 async module(native 外部包),
+    // 同步 require 拿到未就绪命名空间 → sharedDb 不是函数,持久化被静默跳过
     cache.attachPersistence(
-      createSqliteNameCachePersistence(mod.sharedDb(defaultDbPath()))
+      createSqliteNameCachePersistence(sharedDb(defaultDbPath()))
     )
   } catch {
     /* DB 不可用时仍提供内存缓存 */
