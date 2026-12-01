@@ -1,4 +1,4 @@
-import { CHANNEL_IDS, type ChannelId, type ChatRef } from "../chat/types"
+import { isChannelId, type ChatRef } from "../chat/types"
 
 /** 解析逗号/空白分隔的 QQ 列表,过滤非法项并去重 */
 export function parseQQList(raw: string | undefined): number[] {
@@ -29,12 +29,6 @@ export function parseChatIdList(raw: string | undefined): string[] {
     out.push(s)
   }
   return out
-}
-
-const channelIds = new Set<string>(CHANNEL_IDS)
-
-function isChannelId(v: unknown): v is ChannelId {
-  return typeof v === "string" && channelIds.has(v)
 }
 
 /** 规范化 chat-ref 列表：校验 channel/chatId、去重 */

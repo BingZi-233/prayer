@@ -317,7 +317,9 @@ describe("分层结构契约", () => {
   it("关键路径的分类符合目标层", () => {
     expect(layerOf("lib/core/config/chats.ts")).toBe("core")
     expect(layerOf("lib/core/chat/types.ts")).toBe("core")
+    expect(layerOf("lib/core/chat/channel-meta.ts")).toBe("core")
     expect(layerOf("lib/channels/qq/members-fetch.ts")).toBe("channels")
+    expect(layerOf("lib/channels/tg/resolve-title.ts")).toBe("channels")
     expect(layerOf("lib/model/embed.ts")).toBe("model")
     expect(layerOf("lib/model/introspect.ts")).toBe("model")
     expect(layerOf("lib/knowledge/kb.ts")).toBe("knowledge")

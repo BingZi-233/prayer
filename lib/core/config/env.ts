@@ -1,3 +1,4 @@
+import { seedChannelEnv } from "../chat/channel-meta.ts"
 import type { ChatRef } from "../chat/types"
 import {
   appConfigSchema,
@@ -31,11 +32,13 @@ export function seedFromEnv(
 ): AppConfig {
   const defaults = appConfigSchema.parse({})
   const num = (key: string, fallback: number) => Number(env[key] ?? fallback)
+  const channelEnv = seedChannelEnv(env)
   const raw = {
     brandName: env.BRAND_NAME ?? defaults.brandName,
     brandDescription: env.BRAND_DESCRIPTION ?? defaults.brandDescription,
-    onebotWsUrl: env.ONEBOT_WS_URL ?? defaults.onebotWsUrl,
-    onebotAccessToken: env.ONEBOT_ACCESS_TOKEN ?? defaults.onebotAccessToken,
+    onebotWsUrl: channelEnv.onebotWsUrl ?? defaults.onebotWsUrl,
+    onebotAccessToken:
+      channelEnv.onebotAccessToken ?? defaults.onebotAccessToken,
     botQQ: num("BOT_QQ", defaults.botQQ),
     extraAtQQs: parseQQList(env.EXTRA_AT_QQS),
     adminSurface: adminSurfaceFromEnv(env),
@@ -68,7 +71,7 @@ export function seedFromEnv(
       defaults.kbPrefetchMaxDistance
     ),
     enabledChats: enabledChatsFromEnv(env),
-    telegramBotToken: env.TELEGRAM_BOT_TOKEN ?? defaults.telegramBotToken,
+    telegramBotToken: channelEnv.telegramBotToken ?? defaults.telegramBotToken,
     proactiveEnabled: env.PROACTIVE_ENABLED === "true",
     proactiveScanMs: num("PROACTIVE_SCAN_MS", defaults.proactiveScanMs),
     proactiveSilenceMs: num(

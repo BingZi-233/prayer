@@ -1,7 +1,7 @@
-import type { ChannelId } from "./types"
+import { CHANNEL_IDS, type ChannelId } from "./types.ts"
 
-/** 已知通道集合；解析时校验首段 */
-const CHANNELS = new Set<string>(["qq", "tg", "discord"])
+/** 已知通道集合；解析时校验首段。由 CHANNEL_IDS 派生，不再单列。 */
+const CHANNELS = new Set<string>(CHANNEL_IDS)
 
 export interface ParsedSessionKey {
   channel: ChannelId

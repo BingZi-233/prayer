@@ -1,5 +1,6 @@
 import type { AppConfig } from "../core/config-store"
 import type { Repo } from "../core/db/repo"
+import { CHANNEL_META } from "../core/chat/channel-meta"
 import type { Channel, ChannelId } from "../core/chat/types"
 import { QqChannel } from "./qq"
 import { TelegramChannel } from "./tg/client"
@@ -10,11 +11,12 @@ import { TelegramChannel } from "./tg/client"
 export interface ChannelFactoryContext {
   cfg: AppConfig
   repo: Repo
-  /** 各通道 connected 回调（qq → runtime.wsConnected 等） */
+  /** 各通道 connected 回调 */
   onStatus?: Partial<Record<ChannelId, (connected: boolean) => void>>
   /**
    * 单测 / RuntimeBuilders 覆盖：按 id 替换默认构造。
    * 返回 null = 该通道不注册（与「配置缺失」同语义）。
+   * 覆盖仍受 credentialConfigured 门禁：无凭证时不会调用。
    */
   overrides?: Partial<
     Record<ChannelId, (ctx: ChannelFactoryContext) => Channel | null>
@@ -30,36 +32,40 @@ export interface ChannelFactoryEntry {
   create: (ctx: ChannelFactoryContext) => Channel | null
 }
 
+function gatedCreate(
+  id: ChannelId,
+  construct: (ctx: ChannelFactoryContext) => Channel
+): ChannelFactoryEntry {
+  return {
+    id,
+    create(ctx) {
+      if (!CHANNEL_META[id].credentialConfigured(ctx.cfg)) return null
+      const override = ctx.overrides?.[id]
+      if (override) return override(ctx)
+      return construct(ctx)
+    },
+  }
+}
+
 /** 默认工厂表：加通道 = 加一行 + 实现 adapter */
 export const DEFAULT_CHANNEL_FACTORIES: ChannelFactoryEntry[] = [
-  {
-    id: "qq",
-    create(ctx) {
-      if (ctx.overrides?.qq) return ctx.overrides.qq(ctx)
-      const url = ctx.cfg.onebotWsUrl?.trim()
-      if (!url) return null
-      return new QqChannel(
-        url,
-        ctx.cfg.onebotAccessToken || undefined,
-        ctx.onStatus?.qq
-      )
-    },
-  },
-  {
-    id: "tg",
-    create(ctx) {
-      if (ctx.overrides?.tg) return ctx.overrides.tg(ctx)
-      const token = ctx.cfg.telegramBotToken?.trim()
-      if (!token) return null
-      const { repo } = ctx
-      return new TelegramChannel(token, {
-        getOffset: () => Number(repo.getConfigRow("tg:update_offset") ?? "0"),
-        setOffset: (n) => repo.setConfigRow("tg:update_offset", String(n)),
-        onStatus: ctx.onStatus?.tg,
-      })
-    },
-  },
-  // discord: 类型预留，无 factory 实现（二期）
+  gatedCreate("qq", (ctx) => {
+    const url = ctx.cfg.onebotWsUrl.trim()
+    return new QqChannel(
+      url,
+      ctx.cfg.onebotAccessToken || undefined,
+      ctx.onStatus?.qq
+    )
+  }),
+  gatedCreate("tg", (ctx) => {
+    const token = ctx.cfg.telegramBotToken.trim()
+    const { repo } = ctx
+    return new TelegramChannel(token, {
+      getOffset: () => Number(repo.getConfigRow("tg:update_offset") ?? "0"),
+      setOffset: (n) => repo.setConfigRow("tg:update_offset", String(n)),
+      onStatus: ctx.onStatus?.tg,
+    })
+  }),
 ]
 
 /**

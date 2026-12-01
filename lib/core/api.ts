@@ -1,4 +1,5 @@
 import type { AppConfig } from "./config-store"
+import { allChannelSecretFields } from "./chat/channel-meta"
 import { errorMessage, redactSensitive } from "./log-context"
 import { maskSecret } from "./settings-writer"
 
@@ -23,9 +24,10 @@ export function fail(error: string): { ok: false; error: string } {
 }
 
 export function maskConfig(cfg: AppConfig): AppConfig {
-  return {
-    ...cfg,
-    onebotAccessToken: maskSecret(cfg.onebotAccessToken),
-    telegramBotToken: maskSecret(cfg.telegramBotToken),
+  const next: AppConfig = { ...cfg }
+  for (const field of allChannelSecretFields()) {
+    const value = next[field]
+    if (typeof value === "string") next[field] = maskSecret(value)
   }
+  return next
 }

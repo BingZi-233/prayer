@@ -1,3 +1,4 @@
+import { isHistoricalChannelPrefix } from "../chat/channel-meta.ts"
 import type { ReflectionRow } from "./rows.ts"
 import type {
   ReflectionStatus,
@@ -15,8 +16,8 @@ export function parseReflectionSource(
   // 新格式:至少 channel + chatId + ts
   if (parts.length >= 3) {
     const channel = parts[0]
-    // 已知 channel 前缀,或非纯数字首段(避免把旧 gid 误当 channel)
-    if (channel === "qq" || channel === "tg" || channel === "discord") {
+    // 含已下线 discord 前缀,避免历史行变 null;非纯数字首段才当 channel
+    if (isHistoricalChannelPrefix(channel)) {
       const ts = Number(parts[parts.length - 1])
       if (!Number.isFinite(ts)) return null
       const chatId = parts.slice(1, -1).join(":")

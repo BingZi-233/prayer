@@ -5,7 +5,8 @@ import {
   type ChannelFactoryContext,
 } from "@/lib/channels/factory"
 import type { AppConfig } from "@/lib/core/config-store"
-import type { Channel } from "@/lib/core/chat/types"
+import { CHANNEL_IDS, type Channel } from "@/lib/core/chat/types"
+import { CHANNEL_META, seedChannelEnv } from "@/lib/core/chat/channel-meta"
 
 function baseCfg(over: Partial<AppConfig> = {}): AppConfig {
   return {
@@ -170,5 +171,61 @@ describe("createChannels", () => {
       ctx({ cfg: baseCfg({ onebotWsUrl: "  ", telegramBotToken: "" }) })
     )
     expect(list).toEqual([])
+  })
+
+  it("CHANNEL_META 与 DEFAULT_CHANNEL_FACTORIES 覆盖同一组 CHANNEL_IDS", () => {
+    expect(Object.keys(CHANNEL_META)).toEqual([...CHANNEL_IDS])
+    expect(DEFAULT_CHANNEL_FACTORIES.map((e) => e.id)).toEqual([...CHANNEL_IDS])
+  })
+
+  it("CHANNEL_META.credentialConfigured 与 factory create 门禁一致", () => {
+    const empty = baseCfg()
+    for (const id of CHANNEL_IDS) {
+      expect(CHANNEL_META[id].credentialConfigured(empty)).toBe(false)
+    }
+
+    let called = 0
+    expect(
+      createChannels(
+        ctx({
+          overrides: {
+            qq: () => {
+              called++
+              return stubChannel("qq")
+            },
+            tg: () => {
+              called++
+              return stubChannel("tg")
+            },
+          },
+        })
+      )
+    ).toEqual([])
+    expect(called).toBe(0)
+
+    const seeded = baseCfg({
+      ...seedChannelEnv({
+        ONEBOT_WS_URL: "ws://x",
+        TELEGRAM_BOT_TOKEN: "tok",
+      }),
+    })
+    for (const id of CHANNEL_IDS) {
+      expect(CHANNEL_META[id].credentialConfigured(seeded)).toBe(true)
+    }
+
+    const qq = stubChannel("qq")
+    const tg = stubChannel("tg")
+    expect(
+      createChannels(
+        ctx({
+          cfg: seeded,
+          overrides: { qq: () => qq, tg: () => tg },
+        })
+      )
+    ).toEqual([qq, tg])
+
+    expect(
+      CHANNEL_META.qq.credentialConfigured(baseCfg({ onebotWsUrl: "  " }))
+    ).toBe(false)
   })
 })
