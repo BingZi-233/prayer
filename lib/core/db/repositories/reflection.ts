@@ -112,7 +112,6 @@ export class ReflectionRepository {
              CASE
                WHEN COALESCE(m.status, 'approved') = 'pending' THEN 'pending'
                WHEN COALESCE(m.status, 'approved') = 'rejected' THEN 'rejected'
-               WHEN COALESCE(m.status, 'approved') = 'promoted' THEN 'promoted'
                WHEN COALESCE(m.status, 'approved') = 'approved'
                     AND m.review_state IN ('declined', 'failed', 'legacy') THEN 'history'
                ELSE 'approved'
@@ -164,7 +163,6 @@ export class ReflectionRepository {
       pending: 0,
       approved: 0,
       rejected: 0,
-      promoted: 0,
       history: 0,
     }
     const rows = this.sql
@@ -172,7 +170,6 @@ export class ReflectionRepository {
         `SELECT CASE
                   WHEN COALESCE(m.status, 'approved') = 'pending' THEN 'pending'
                   WHEN COALESCE(m.status, 'approved') = 'rejected' THEN 'rejected'
-                  WHEN COALESCE(m.status, 'approved') = 'promoted' THEN 'promoted'
                   WHEN COALESCE(m.status, 'approved') = 'approved'
                    AND m.review_state IN ('declined', 'failed', 'legacy') THEN 'history'
                   ELSE 'approved'
@@ -219,22 +216,6 @@ export class ReflectionRepository {
         .run(id, meta.channel, meta.chatId, meta.question, meta.answer)
       return id
     })
-  }
-
-  // 测试造数据用:对已存在 chunk 补写 meta(默认 approved,即「已审核入库」);生产走 insertReflectionEntry
-  insertReflectionMeta(
-    chunkId: number,
-    channel: string,
-    chatId: string,
-    question: string,
-    answer: string,
-    status: ReflectionStatus = "approved"
-  ): void {
-    this.sql
-      .prepare(
-        "INSERT OR REPLACE INTO reflection_meta (chunk_id, channel, group_id, question, answer, status) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .run(chunkId, channel, chatId, question, answer, status)
   }
 
   setReflectionStatus(chunkId: number, status: ReflectionStatus): boolean {
@@ -352,111 +333,5 @@ export class ReflectionRepository {
          WHERE chunk_id = ?`
       )
       .run(note, inc, inc, inc, maxAttempts, chunkId)
-  }
-
-  promoteReflection(chunkId: number): {
-    ok: boolean
-    content?: string
-    status?: ReflectionStatus
-  } {
-    const row = this.sql
-      .prepare<{ content: string }>(
-        "SELECT content FROM kb_chunks WHERE id = ? AND doc = 'human-reflection'"
-      )
-      .get(chunkId)
-    if (!row) return { ok: false }
-    const meta = this.sql
-      .prepare<{ status: string }>(
-        "SELECT status FROM reflection_meta WHERE chunk_id = ?"
-      )
-      .get(chunkId)
-    const status = normalizeReflectionStatus(meta?.status)
-    if (status === "rejected" || status === "pending") return { ok: false }
-    return { ok: true, content: row.content, status }
-  }
-
-  // 整体替换反思库(通用的快照内整体替换,生产无调用,测试用于造数据):单事务只删“快照内”的 human-reflection 条目(按 id,不按 doc),
-  // 再插入替换结果 —— 避免删掉 await 期间 poller 并发新增的条目。
-  // source 统一 human-reflection:qq:0:{ts}(chatId 0 = 全局归属)。
-  // reflect_compactions 不再有生产写入,仅保留表与历史审计:before_json/after_json 是任意 JSON 数组,
-  // before_count/after_count 为数组长度。旧整理记录是字符串数组;历史拆分写对象数组
-  // (before = 旧块 [{id, content, faq?}],首元素带组完整 FAQ;after = [{text, answer}])。
-  // BEGIN IMMEDIATE:校验与删除/插入之间不会被其它连接插入写。
-  replaceReflectionEntries(
-    oldIds: number[],
-    entries: { content: string; embedding: Float32Array; faq?: string }[],
-    sourceTs: number,
-    beforeContents: readonly unknown[] = [],
-    afterContents: readonly unknown[] = [],
-    opts: {
-      /**
-       * 乐观校验:LLM 在事务外运行,期间旧块可能被人工驳回/升格/删除;
-       * 任一旧块不存在或状态不符即拒绝替换(返回 false)。
-       */
-      expectedStatus?: ReflectionStatus
-      /** 新块 meta 的 review_state(旧拆分产物传 legacy);指定时无 faq 也写 meta */
-      reviewState?: ReviewState
-      /** 事务内追加校验(同步);返回 false 则拒绝替换 */
-      precondition?: () => boolean
-    } = {}
-  ): boolean {
-    const { expectedStatus, reviewState, precondition } = opts
-    return this.sql.immediateTransaction(() => {
-      if (precondition && !precondition()) return false
-      if (oldIds.length) {
-        const ph = oldIds.map(() => "?").join(",")
-        if (expectedStatus) {
-          const row = this.sql
-            .prepare<{ n: number }>(
-              `SELECT COUNT(*) AS n
-               FROM kb_chunks c
-               LEFT JOIN reflection_meta m ON m.chunk_id = c.id
-               WHERE c.doc = 'human-reflection'
-                 AND c.id IN (${ph})
-                 AND COALESCE(m.status, 'approved') = ?`
-            )
-            .get(...oldIds, expectedStatus)
-          if (!row || row.n !== oldIds.length) return false
-        }
-        this.sql
-          .prepare(`DELETE FROM kb_vec WHERE chunk_id IN (${ph})`)
-          .run(...oldIds)
-        this.sql
-          .prepare(`DELETE FROM kb_chunks WHERE id IN (${ph})`)
-          .run(...oldIds)
-        // 删被替换 chunk 的来源 meta,避免孤儿。
-        this.sql
-          .prepare(`DELETE FROM reflection_meta WHERE chunk_id IN (${ph})`)
-          .run(...oldIds)
-      }
-      for (const e of entries) {
-        const id = this.knowledge.insertKbChunk(
-          "human-reflection",
-          e.content,
-          `human-reflection:qq:0:${sourceTs}`
-        )
-        this.knowledge.insertKbVec(id, e.embedding)
-        if (e.faq || reviewState) {
-          // answer 保存该块的来源原文(拆分产物为逐字摘录),供升格核验来源。
-          this.sql
-            .prepare(
-              "INSERT INTO reflection_meta (chunk_id, channel, group_id, question, answer, status, review_state) VALUES (?, 'qq', '0', NULL, ?, 'approved', ?)"
-            )
-            .run(id, e.faq || null, reviewState ?? null)
-        }
-      }
-      this.sql
-        .prepare(
-          "INSERT INTO reflect_compactions (ts, before_count, after_count, before_json, after_json) VALUES (?, ?, ?, ?, ?)"
-        )
-        .run(
-          sourceTs,
-          beforeContents.length,
-          afterContents.length,
-          JSON.stringify(beforeContents),
-          JSON.stringify(afterContents)
-        )
-      return true
-    })
   }
 }

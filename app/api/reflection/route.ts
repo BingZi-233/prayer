@@ -4,13 +4,11 @@ import { getAppContext } from "@/lib/core/app-context"
 import { listEnabledChats } from "@/lib/core/chat/enabled-chats"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import { buildGroupChatStats } from "@/lib/knowledge/reflection/stats"
-import { promoteEntry } from "@/lib/knowledge/reflection/promoter"
+import { promoteEntry, resolve } from "@/lib/knowledge/reflection/promoter"
 import {
   INTERNAL_FAULT_REASONS,
   MAX_PROMOTE_ATTEMPTS,
 } from "@/lib/knowledge/reflection/promote-failure"
-import { embed } from "@/lib/model/embed"
-import { DEFAULT_EMBED_TIMEOUT_MS, withTimeoutFn } from "@/lib/model/timeout"
 import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
 import { withKbMutationLock } from "@/lib/knowledge/mutation-lock"
 import { emitErrorSafely } from "@/lib/core/bus"
@@ -136,7 +134,6 @@ const reflectionStatusSchema = z.enum([
   "pending",
   "approved",
   "rejected",
-  "promoted",
   "history",
 ])
 
@@ -308,13 +305,11 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
         },
         async () => {
           try {
+            const { embed } = resolve({ repo: r, adminSurface: null })
             const promo = await promoteEntry({
               repo: r,
               chunkId: id,
-              // 手动路径没有 resolve() 那层包装,裸 embed 会让 HTTP 请求一直等一个挂死的
-              // 本地 embedding(冷启动加载模型实测可达 20s+);定时路径由 promoter 的
-              // resolve() 负责套超时,这里得自己套。
-              embed: withTimeoutFn(DEFAULT_EMBED_TIMEOUT_MS, embed),
+              embed,
             })
             if (!promo.ok) {
               // 手动失败只留原因供页面展示,不计次:管理员反复重试不应把条目推成 failed

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import { openDb } from "@/lib/core/db/index"
 import { Repo } from "@/lib/core/db/repo"
 import { MAX_MERGE_CHUNKS } from "@/lib/knowledge/reflection/promote-compose"
-import { splitCompactedFaq } from "@/lib/knowledge/reflection/compact-chunks"
+import { splitCompactedFaq } from "@/lib/knowledge/reflection/kb-chunker"
 import {
   promoteEntry,
   runPromote,
@@ -11,6 +11,10 @@ import {
 } from "@/lib/knowledge/reflection/promoter"
 import { bus } from "@/lib/core/bus"
 import type { ActionSend, ErrorOccurred } from "@/lib/core/chat/events"
+import {
+  insertReflectionMeta,
+  replaceReflectionEntries,
+} from "@/tests/helpers/reflection-seed"
 
 let repo: Repo
 const vec = () => new Float32Array([1, 0, 0])
@@ -25,7 +29,7 @@ function seedApproved(n: number) {
       `human-reflection:100:${i}`,
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "100", `问${i}`, `答${i}`)
+    insertReflectionMeta(repo, id, "qq", "100", `问${i}`, `答${i}`)
     ids.push(id)
   }
   return ids
@@ -175,7 +179,7 @@ describe("runPromote", () => {
   it("长来源问答按字符预算拆批;成文名额用完后评审照常,通过的留待下轮成文", async () => {
     const ids = seedApproved(6)
     for (const id of ids)
-      repo.insertReflectionMeta(id, "qq", "100", "问", "来源".repeat(4_000))
+      insertReflectionMeta(repo, id, "qq", "100", "问", "来源".repeat(4_000))
     const batches: number[][] = []
     const qf = ({ prompt }: { prompt: string }) => {
       const block = prompt
@@ -225,7 +229,8 @@ describe("runPromote", () => {
 
   it("单条来源超预算时分批前记 failed,不阻断其他候选;手动升格仍拒绝", async () => {
     const [small, large] = seedApproved(2)
-    repo.insertReflectionMeta(
+    insertReflectionMeta(
+      repo,
       large,
       "qq",
       "100",
@@ -369,7 +374,7 @@ describe("runPromote", () => {
     expect((await err).scope).toBe("reflection-promote")
   })
 
-  it("跳过 rejected/promoted 候选", async () => {
+  it("跳过 rejected 候选", async () => {
     const ok = seedApproved(1)[0]!
     const bad = repo.insertKbEntry(
       "human-reflection",
@@ -377,16 +382,8 @@ describe("runPromote", () => {
       "human-reflection:1:9",
       vec()
     )
-    repo.insertReflectionMeta(bad, "qq", "1", "q", "a")
+    insertReflectionMeta(repo, bad, "qq", "1", "q", "a")
     repo.setReflectionStatus(bad, "rejected")
-    const done = repo.insertKbEntry(
-      "human-reflection",
-      "已升",
-      "human-reflection:1:8",
-      vec()
-    )
-    repo.insertReflectionMeta(done, "qq", "1", "q", "a")
-    repo.setReflectionStatus(done, "promoted")
     const called: number[] = []
     await runPromote({
       repo,
@@ -396,7 +393,6 @@ describe("runPromote", () => {
         decisions: [
           { id: ok, promote: true, reason: "yes" },
           { id: bad, promote: true, reason: "should ignore if not candidate" },
-          { id: done, promote: true, reason: "should ignore" },
         ],
       }) as never,
       minEntries: 1,
@@ -599,7 +595,7 @@ describe("runPromote 评审账本", () => {
   it("超预算条目分批前直接 failed,同批其它条目照常评审", async () => {
     const ids = seedApproved(2)
     // 把第一条的来源答案撑过 MAX_REVIEW_CHARS(24k)
-    repo.insertReflectionMeta(ids[0], "qq", "100", "问", "长".repeat(25_000))
+    insertReflectionMeta(repo, ids[0], "qq", "100", "问", "长".repeat(25_000))
     const q = vi.fn(
       fakeQuery({ decisions: [{ id: ids[1], promote: false, reason: "x" }] })
     )
@@ -795,7 +791,8 @@ describe("promoteEntry", () => {
   it("成文等待期间兄弟块被驳回,提交前中止且不写文件或删除当前反思", async () => {
     const faq = "操作步骤甲".repeat(90) + "操作步骤乙".repeat(90)
     const pieces = splitCompactedFaq(faq)
-    repo.replaceReflectionEntries(
+    replaceReflectionEntries(
+      repo,
       [],
       pieces.map((content) => ({ content, faq, embedding: vec() })),
       123
@@ -846,25 +843,6 @@ describe("promoteEntry", () => {
       composeFn: composeFn as never,
     })
     expect(r).toEqual({ ok: false, reason: "待审条目,请先审核入库" })
-    expect(composeFn).not.toHaveBeenCalled()
-  })
-
-  it("已升格 直接短路:file 留空(无从得知当初落到哪个文档)", async () => {
-    const id = seedApproved(1)[0]!
-    repo.setReflectionStatus(id, "promoted")
-    const composeFn = vi.fn()
-    const r = await promoteEntry({
-      repo,
-      chunkId: id,
-      embed,
-      composeFn: composeFn as never,
-    })
-    expect(r).toEqual({
-      ok: true,
-      file: "",
-      content: expect.any(String),
-      already: true,
-    })
     expect(composeFn).not.toHaveBeenCalled()
   })
 

@@ -109,7 +109,7 @@ NULL（未评审）、`accepted`（评审通过待成文）、`declined`（评�
 
 成文输出的四个字段各有 `maxLength`；程序按实际渲染格式计算正文预算并写入 user
 prompt，空行折叠后再计长度，渲染超长时同一轮重试一次。分块工具仍在
-`compact-chunks.ts`（按 500 字分块，与 ingest 一致），升格来源取值在
+`kb-chunker.ts`（按 500 字分块，与 ingest 一致），升格来源取值在
 `source-context.ts`。
 
 `legacy` 条目是整理环节留下的巨型 FAQ 切块（`chatId` 为 0，完整 FAQ 保存在各块

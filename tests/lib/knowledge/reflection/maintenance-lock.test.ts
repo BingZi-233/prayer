@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest"
 import { openDb } from "@/lib/core/db"
 import { Repo } from "@/lib/core/db/repo"
+import { insertReflectionMeta } from "@/tests/helpers/reflection-seed"
 import { promoteEntry, runPromote } from "@/lib/knowledge/reflection/promoter"
 
 it("批量升格与单条升格使用不同 Repo 时仍串行,后者等前者释放锁后才开始", async () => {
@@ -14,7 +15,7 @@ it("批量升格与单条升格使用不同 Repo 时仍串行,后者等前者释
     "human-reflection:qq:100:1",
     await embed()
   )
-  batchRepo.insertReflectionMeta(id, "qq", "100", "问甲", "答甲")
+  insertReflectionMeta(batchRepo, id, "qq", "100", "问甲", "答甲")
 
   let release!: () => void
   let entered!: () => void

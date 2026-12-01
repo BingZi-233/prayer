@@ -1,5 +1,5 @@
 import type { ReflectionEntry } from "../../core/db/models"
-import { splitCompactedFaq } from "./compact-chunks"
+import { splitCompactedFaq } from "./kb-chunker"
 
 /**
  * 存量整理块的截止时间(不含)。生产库里最后一批整理块的 ts 为 1792929187654,取其 + 1:

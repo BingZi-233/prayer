@@ -63,7 +63,5 @@ function normalizeReviewState(
 export function normalizeReflectionStatus(
   status: string | null | undefined
 ): ReflectionStatus {
-  return status === "rejected" || status === "pending" || status === "promoted"
-    ? status
-    : "approved"
+  return status === "rejected" || status === "pending" ? status : "approved"
 }

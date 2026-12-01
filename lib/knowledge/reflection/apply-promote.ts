@@ -9,8 +9,12 @@ import {
   safeKbAbsAt,
 } from "../kb-path"
 import { withKbMutationLock } from "../mutation-lock"
-import { splitCompactedFaq } from "./compact-chunks"
-import { MAX_MERGE_CHUNKS, unitShapeIssue } from "./promote-compose"
+import { splitCompactedFaq } from "./kb-chunker"
+import {
+  assertPromotable,
+  MAX_MERGE_CHUNKS,
+  unitShapeIssue,
+} from "./promote-gates"
 import {
   formatDate,
   promoteManifest,
@@ -52,30 +56,6 @@ export interface ApplyPromoteOpts {
   validateSource?: () => boolean
 }
 
-const promotionGlobal = globalThis as unknown as {
-  __prayerPromotionLocks?: Map<string, Promise<void>>
-}
-const promotionLocks =
-  promotionGlobal.__prayerPromotionLocks ??
-  (promotionGlobal.__prayerPromotionLocks = new Map())
-
-/**
- * 手动 PATCH 与定时升格会共用同一进程。按目标文件串行可避免失败的一方
- * 在回滚文件时覆盖另一方刚提交的成功结果；部署仍要求 PM2 单实例。
- */
-function withPromotionLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const previous = promotionLocks.get(key) ?? Promise.resolve()
-  const operation = previous.catch(() => undefined).then(fn)
-  const tail = operation.then(
-    () => undefined,
-    () => undefined
-  )
-  promotionLocks.set(key, tail)
-  return operation.finally(() => {
-    if (promotionLocks.get(key) === tail) promotionLocks.delete(key)
-  })
-}
-
 function isNotFound(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -113,18 +93,15 @@ function readPreviousFile(abs: string): string | undefined {
  * 2. 写目标 canonical 文档(merge 时读旧正文后追加)
  * 3. 重新分块、embed 写入 kb_chunks(doc=相对路径),同事务物理删除原反思 chunk
  *
- * 幂等:已 promoted 则返回 already,不重写、不再删(原 chunk 早已不在)。
+ * 二次升格时原 chunk 已随首次升格物理删除,返回「条目不存在」。
  */
 export async function applyPromote(
   opts: ApplyPromoteOpts
 ): Promise<PromoteResult> {
-  // The lock key only distinguishes callers in this process; path canonicality
-  // is still enforced by safeKbAbsAt below, so avoid feeding a dynamic path
-  // expression to Next's filesystem tracer here.
-  const key = `${opts.cwd ?? process.cwd()}:${opts.chunkId}`
-  return withPromotionLock(key, () =>
-    withKbMutationLock(() => applyPromoteUnlocked(opts))
-  )
+  // 生产路径已在 withReflectionMaintenanceLock 内(promoteEntry / runPromote)。
+  // 此处再套 withKbMutationLock,与 ingest / KB API 互斥;测试直接调 applyPromote
+  // 时也靠这把锁串行。
+  return withKbMutationLock(() => applyPromoteUnlocked(opts))
 }
 
 async function applyPromoteUnlocked(
@@ -132,23 +109,9 @@ async function applyPromoteUnlocked(
 ): Promise<PromoteResult> {
   const { repo, chunkId, unit, embed } = opts
   // 单条取行(替代全量 reflectionEntries 拉取后再 find)
-  const entry = repo.reflectionEntryDetail(chunkId)
-  if (!entry) return { ok: false, reason: "条目不存在" }
-  if (entry.status === "rejected")
-    return { ok: false, reason: "已驳回,不可升格" }
-  if (entry.status === "pending")
-    return { ok: false, reason: "待审条目,请先审核入库" }
-  if (entry.status === "promoted") {
-    return {
-      ok: true,
-      // 与 promoteEntry 的同名分支保持一致:回 unit.doc 只是把调用方声称的目标
-      // 原样回传,而那次升格当初真实落到哪个文档未必是它。宁可留空也不回一个
-      // 未必为真的路径。生产不可达(升格即 deleteKbChunk 物理删行),此处纯防御。
-      file: "",
-      content: entry.content,
-      already: true,
-    }
-  }
+  const gated = assertPromotable(repo.reflectionEntryDetail(chunkId))
+  if (!gated.ok) return gated
+  const { entry } = gated
 
   if (opts.validateSource && !opts.validateSource())
     return { ok: false, reason: "反思来源在升格期间已变化,保留原条目" }

@@ -81,8 +81,6 @@ export function EntryRow({
           <Badge variant="secondary">群 {groupLabel}</Badge>
           {st === "rejected" ? (
             <Badge variant="destructive">已驳回</Badge>
-          ) : st === "promoted" ? (
-            <Badge variant="outline">已升格</Badge>
           ) : st === "pending" ? (
             <Badge variant="secondary">待审</Badge>
           ) : (
@@ -98,7 +96,7 @@ export function EntryRow({
             <RelativeTime ts={e.ts} />
           </span>
           <span className="ml-auto flex gap-1">
-            {st !== "approved" && st !== "promoted" && (
+            {st !== "approved" && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -110,7 +108,7 @@ export function EntryRow({
                 <Check data-icon="inline-start" />
               </Button>
             )}
-            {st !== "rejected" && st !== "promoted" && (
+            {st !== "rejected" && (
               <Button
                 size="sm"
                 variant="ghost"

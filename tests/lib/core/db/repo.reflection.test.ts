@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import { openDb } from "@/lib/core/db/index"
 import { Repo } from "@/lib/core/db/repo"
+import {
+  insertReflectionMeta,
+  replaceReflectionEntries,
+} from "@/tests/helpers/reflection-seed"
 
 let repo: Repo
 const vec = () => new Float32Array([1, 0, 0])
@@ -33,7 +37,7 @@ describe("reflection_meta / reflectionEntries", () => {
       "human-reflection:qq:100:5",
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "100", "问X", "答Y", "approved")
+    insertReflectionMeta(repo, id, "qq", "100", "问X", "答Y", "approved")
     const e = repo.reflectionEntries().find((r) => r.id === id)!
     expect(e).toMatchObject({
       channel: "qq",
@@ -59,14 +63,14 @@ describe("reflection_meta / reflectionEntries", () => {
     })
   })
 
-  it("setReflectionStatus 可驳回 / 恢复 / 升格", () => {
+  it("setReflectionStatus 可驳回 / 恢复", () => {
     const id = repo.insertKbEntry(
       "human-reflection",
       "faq",
       "human-reflection:qq:100:5",
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "100", "q", "a")
+    insertReflectionMeta(repo, id, "qq", "100", "q", "a")
     expect(repo.setReflectionStatus(id, "rejected")).toBe(true)
     expect(repo.reflectionEntries().find((r) => r.id === id)!.status).toBe(
       "rejected"
@@ -74,10 +78,6 @@ describe("reflection_meta / reflectionEntries", () => {
     expect(repo.setReflectionStatus(id, "approved")).toBe(true)
     expect(repo.reflectionEntries().find((r) => r.id === id)!.status).toBe(
       "approved"
-    )
-    expect(repo.setReflectionStatus(id, "promoted")).toBe(true)
-    expect(repo.reflectionEntries().find((r) => r.id === id)!.status).toBe(
-      "promoted"
     )
   })
 
@@ -106,8 +106,9 @@ describe("reflection_meta / reflectionEntries", () => {
       "human-reflection:qq:100:1",
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "100", "q", "a")
-    repo.replaceReflectionEntries(
+    insertReflectionMeta(repo, id, "qq", "100", "q", "a")
+    replaceReflectionEntries(
+      repo,
       [id],
       [{ content: "新条目", embedding: vec() }],
       9_000_000,
@@ -143,9 +144,10 @@ describe("reflection_meta / reflectionEntries", () => {
       "human-reflection:qq:0:1",
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "0", "q", "完整 FAQ")
+    insertReflectionMeta(repo, id, "qq", "0", "q", "完整 FAQ")
     expect(
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         [id],
         [],
         9_000_000,
@@ -171,7 +173,8 @@ describe("reflection_meta / reflectionEntries", () => {
   it("替换切块与完整 FAQ 元数据同事务写入,后续可恢复完整上下文", () => {
     const faq = "问:如何操作?\n答:先配置,再校验;失败时回退,保留所有步骤与例外。"
     expect(
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         [],
         [
           { content: "问:如何操作?", faq, embedding: vec() },
@@ -195,7 +198,8 @@ describe("reflection_meta / reflectionEntries", () => {
 
   it("替换事务向量写入失败时回滚 chunk、元数据与审计记录", () => {
     expect(() =>
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         [],
         [
           { content: "第一块", faq: "完整 FAQ", embedding: vec() },
@@ -220,7 +224,8 @@ describe("reflection_meta / reflectionEntries", () => {
 
   it("reviewState 写入新块 meta(拆分产物标 legacy)", () => {
     expect(
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         [],
         [
           { content: "带摘录", faq: "摘录", embedding: vec() },
@@ -255,11 +260,12 @@ describe("reflection_meta / reflectionEntries", () => {
           "human-reflection:qq:0:1",
           vec()
         )
-        repo.insertReflectionMeta(id, "qq", "0", "q", "完整")
+        insertReflectionMeta(repo, id, "qq", "0", "q", "完整")
         return id
       })
     const replace = (ids: number[]) =>
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         ids,
         [{ content: "新", faq: "摘录", embedding: vec() }],
         99,
@@ -292,7 +298,8 @@ describe("reflection_meta / reflectionEntries", () => {
     it("precondition 返回 false → 拒绝替换", () => {
       const ids = seedOld()
       expect(
-        repo.replaceReflectionEntries(
+        replaceReflectionEntries(
+          repo,
           ids,
           [{ content: "新", embedding: vec() }],
           99,
@@ -307,7 +314,8 @@ describe("reflection_meta / reflectionEntries", () => {
 
     it("审计列可承载对象数组", () => {
       const ids = seedOld()
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         ids,
         [{ content: "新", faq: "摘录", embedding: vec() }],
         99,
@@ -347,7 +355,7 @@ describe("deleteKbChunk", () => {
       "human-reflection:qq:100:5",
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "100", "问", "答")
+    insertReflectionMeta(repo, id, "qq", "100", "问", "答")
     expect(repo.deleteKbChunk(id)).toBe(true)
     // 反思 list 查不到(LEFT JOIN 没了)
     expect(repo.reflectionEntries().find((e) => e.id === id)).toBeUndefined()
@@ -378,7 +386,7 @@ describe("deleteKbChunk", () => {
 describe("升格评审账本", () => {
   const seed = (source = "human-reflection:qq:100:5") => {
     const id = repo.insertKbEntry("human-reflection", "faq", source, vec())
-    repo.insertReflectionMeta(id, "qq", "100", "问", "答")
+    insertReflectionMeta(repo, id, "qq", "100", "问", "答")
     return id
   }
   const entry = (id: number) =>

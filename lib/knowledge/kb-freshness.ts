@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { lstatSync, readdirSync, realpathSync } from "node:fs"
+import { realpathSync } from "node:fs"
 import { relative, resolve, sep } from "node:path"
 import type { Repo } from "../core/db/repo.ts"
 import {
@@ -8,7 +8,8 @@ import {
   readKbFileBoundedNoFollow,
   safeKbAbsAt,
 } from "./kb-path.ts"
-import { splitCompactedFaq } from "./reflection/compact-chunks.ts"
+import { listKbCorpusRelPaths } from "./kb-corpus.ts"
+import { splitCompactedFaq } from "./reflection/kb-chunker.ts"
 
 type KbFreshnessIssueCode =
   | "FILE_READ_ERROR"
@@ -64,7 +65,7 @@ function relativePosix(root: string, path: string): string {
 }
 
 /**
- * 与 scripts/ingest.ts 相同的文件发现规则，但会拒绝越过根目录的符号链接。
+ * 与 ingest 相同的文件发现规则，但会拒绝越过根目录的符号链接。
  * freshness 是只读检查；遇到可疑条目只报错，不跟随或改写文件。
  */
 function readCorpus(rootInput: string): {
@@ -72,41 +73,42 @@ function readCorpus(rootInput: string): {
   issues: KbFreshnessIssue[]
   root: string
 } {
-  const requestedRoot = resolve(rootInput)
-  try {
-    if (lstatSync(requestedRoot).isSymbolicLink()) {
-      return {
-        files: [],
-        issues: [
-          {
-            code: "SYMLINK_OUTSIDE_ROOT",
-            path: rootInput,
-            detail: "知识库根目录不能是符号链接",
-          },
-        ],
-        root: requestedRoot,
-      }
-    }
-  } catch {
-    // 下面的 realpath 分支会把缺失/不可读根目录转换为结构化错误。
+  const listed = listKbCorpusRelPaths(rootInput, {
+    onUnsafe: "issue",
+    accept: isKbIngestibleRelPath,
+    sort: true,
+  })
+  const requestedRoot = listed.root
+  const issues: KbFreshnessIssue[] = listed.unsafe.map((item) =>
+    item.kind === "unsafe-path" || item.kind === "symlink"
+      ? {
+          code: "SYMLINK_OUTSIDE_ROOT" as const,
+          path: item.path,
+          detail:
+            item.kind === "symlink"
+              ? "知识库根目录不能是符号链接"
+              : "路径包含符号链接或不在知识库根目录内",
+        }
+      : {
+          code: "FILE_READ_ERROR" as const,
+          path: item.path,
+          detail: item.reason,
+        }
+  )
+  if (listed.unsafe.some((item) => item.scope === "root")) {
+    return { files: [], issues, root: requestedRoot }
   }
   let root: string
   try {
     root = realpathSync(requestedRoot)
   } catch (error) {
-    return {
-      files: [],
-      issues: [
-        {
-          code: "FILE_READ_ERROR",
-          path: rootInput,
-          detail: error instanceof Error ? error.message : String(error),
-        },
-      ],
-      root: requestedRoot,
-    }
+    issues.push({
+      code: "FILE_READ_ERROR",
+      path: rootInput,
+      detail: error instanceof Error ? error.message : String(error),
+    })
+    return { files: [], issues, root: requestedRoot }
   }
-  const issues: KbFreshnessIssue[] = []
   const files: {
     path: string
     bytes: Buffer
@@ -114,22 +116,7 @@ function readCorpus(rootInput: string): {
     chunks: string[]
   }[] = []
 
-  let entries: string[]
-  try {
-    entries = readdirSync(root, { recursive: true })
-      .map((entry) => String(entry).split(sep).join("/"))
-      .filter((entry) => isKbIngestibleRelPath(entry))
-      .sort()
-  } catch (error) {
-    issues.push({
-      code: "FILE_READ_ERROR",
-      path: rootInput,
-      detail: error instanceof Error ? error.message : String(error),
-    })
-    return { files, issues, root }
-  }
-
-  for (const rel of entries) {
+  for (const rel of listed.files) {
     const abs = resolve(root, rel)
     try {
       // Keep the read-only gate identical to ingest and the KB API: any

@@ -16,6 +16,7 @@ import {
   MAX_MERGE_CHUNKS,
   type ComposeDoc,
 } from "./promote-compose"
+import { assertPromotable } from "./promote-gates"
 import { runModelTask } from "../../model/model-task"
 import { pickArrayFieldDual, previewJsonPayload } from "../../model/json-output"
 import { sanitizeForModel } from "../../model/sanitize-input"
@@ -142,7 +143,11 @@ const PROMOTE_SYSTEM = `你是客服知识库升格评审助手。输入包含�
 {"decisions":[{"id":number,"promote":boolean,"reason":string}]}。
 每条候选都应有一条 decision;若全部不升格也返回完整 decisions。`
 
-function resolve(deps: ReflectionPromoterDeps): Resolved {
+/**
+ * 填默认超时与依赖。定时升格与手动 PATCH 共用这一层,
+ * 避免手动路径裸 embed 挂死 HTTP 请求。
+ */
+export function resolve(deps: ReflectionPromoterDeps): Resolved {
   return {
     repo: deps.repo,
     adminSurface: deps.adminSurface,
@@ -224,16 +229,9 @@ async function promoteEntryUnlocked(
   deps: PromoteEntryDeps
 ): Promise<PromoteResult> {
   const { repo, chunkId } = deps
-  const entry = repo.reflectionEntryDetail(chunkId)
-  if (!entry) return { ok: false, reason: "条目不存在" }
-  if (entry.status === "rejected")
-    return { ok: false, reason: "已驳回,不可升格" }
-  if (entry.status === "pending")
-    return { ok: false, reason: "待审条目,请先审核入库" }
-  // 防御性分支:正常流程升格即物理删除 chunk,不会留下 status=promoted 的行。
-  // 此时已无从得知当初落到哪个文档,故 file 留空——不为了避免一次 LLM 调用而瞎猜。
-  if (entry.status === "promoted")
-    return { ok: true, file: "", content: entry.content, already: true }
+  const gated = assertPromotable(repo.reflectionEntryDetail(chunkId))
+  if (!gated.ok) return gated
+  const { entry } = gated
 
   const sourceAnswer = promotionSourceAnswer(
     entry,
