@@ -10,7 +10,7 @@ import {
 import {
   migrateToVersion11,
   repairVersion11,
-} from "@/lib/core/db/migrations/schema"
+} from "@/lib/core/db/migrations/v11-review-ledger"
 
 const opened: Database.Database[] = []
 

@@ -6,7 +6,7 @@ import {
   MIGRATIONS,
   migrateDatabase,
 } from "@/lib/core/db/migrations/index"
-import { migrateToVersion9 } from "@/lib/core/db/migrations/schema"
+import { migrateToVersion9 } from "@/lib/core/db/migrations/v9-outbox"
 
 const opened: Database.Database[] = []
 

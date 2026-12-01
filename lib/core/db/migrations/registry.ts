@@ -1,18 +1,16 @@
 import type { MigrationStep } from "./runner.ts"
+import { migrateToVersion2, repairVersion2 } from "./v2-upgrade.ts"
 import {
-  migrateToVersion2,
   migrateToVersion3,
   migrateToVersion4,
   migrateToVersion5,
   migrateToVersion6,
   migrateToVersion7,
   migrateToVersion8,
-  migrateToVersion9,
-  migrateToVersion10,
-  migrateToVersion11,
-  repairVersion2,
-  repairVersion11,
-} from "./schema.ts"
+} from "./v3-v8.ts"
+import { migrateToVersion9 } from "./v9-outbox.ts"
+import { migrateToVersion10 } from "./v10-audit.ts"
+import { migrateToVersion11, repairVersion11 } from "./v11-review-ledger.ts"
 
 /**
  * 新迁移只追加到此表，版本号必须连续递增。
