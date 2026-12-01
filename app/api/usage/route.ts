@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import {
   usageStats,
   cacheHitRatio,
+  USAGE_SITE_ORDER,
+  USAGE_SITE_LABEL,
   type UsageStat,
 } from "@/lib/model/stats/usage"
 import {
@@ -18,30 +20,6 @@ import { getAppContext } from "@/lib/core/app-context"
 import { fail, ok, safeApiError } from "@/lib/core/api"
 import { emitErrorSafely } from "@/lib/core/bus"
 
-// 调用点中文名(与 lib/model/stats/usage.ts 的 UsageSite 对应);顺序即展示顺序
-const SITE_ORDER = [
-  "agent",
-  "intent",
-  "answerability",
-  "reflect",
-  "compact",
-  "promote",
-  "promote-compose",
-  "topic",
-  "legacy-split", // 历史站点,仅展示
-] as const
-const SITE_LABEL: Record<string, string> = {
-  agent: "主客服",
-  intent: "意图分类",
-  answerability: "可答判定",
-  reflect: "反思沉淀",
-  compact: "反思压缩",
-  promote: "升格评审",
-  "promote-compose": "升格成文",
-  topic: "问题归类",
-  "legacy-split": "存量拆分",
-}
-
 const ZERO: UsageStat = {
   count: 0,
   cacheRead: 0,
@@ -51,10 +29,14 @@ const ZERO: UsageStat = {
   costUsd: 0,
 }
 
+function siteLabel(site: string): string {
+  return (USAGE_SITE_LABEL as Record<string, string>)[site] ?? site
+}
+
 function toRow(site: string, s: UsageStat) {
   return {
     site,
-    label: SITE_LABEL[site] ?? site,
+    label: siteLabel(site),
     ...s,
     hitRatio: cacheHitRatio(s),
   }
@@ -111,9 +93,9 @@ function toolSection(stats: Record<string, ToolStat> | undefined): {
 // 始终返回全部已知调用点(零用量也展示),不再因空数据整表隐藏。
 export async function GET(): Promise<NextResponse> {
   const snap = usageStats.snapshot()
-  const known = new Set<string>(SITE_ORDER)
+  const known = new Set<string>(USAGE_SITE_ORDER)
   const rows = [
-    ...SITE_ORDER.map((site) => toRow(site, snap[site] ?? { ...ZERO })),
+    ...USAGE_SITE_ORDER.map((site) => toRow(site, snap[site] ?? { ...ZERO })),
     // 未知 site 仍附在末尾,按成本降序
     ...Object.entries(snap)
       .filter(([site]) => !known.has(site))
@@ -159,7 +141,7 @@ export async function GET(): Promise<NextResponse> {
       budgetUsd: cfg.usageBudgetUsd,
       rows: drows.map((r) => ({
         site: r.site,
-        label: SITE_LABEL[r.site] ?? r.site,
+        label: siteLabel(r.site),
         count: r.count,
         costUsd: r.costUsd,
       })),
