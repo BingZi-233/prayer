@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { isAdminAuditRequestId } from "@/lib/core/admin-audit"
 import { openDb } from "@/lib/core/db"
 import { Repo } from "@/lib/core/db/repo"
+import { insertReflectionMeta } from "@/tests/helpers/reflection-seed"
 
 const {
   getAppContextMock,
@@ -86,7 +87,7 @@ vi.mock("@/lib/knowledge/mutation-lock", () => ({
 vi.mock("@/lib/model/embed", () => ({
   embed: vi.fn(),
 }))
-// 只换掉 withTimeoutFn,常量仍取真实值:这样「路由硬编码了别的超时值」也会红。
+// 只换掉 withTimeoutFn,常量仍取真实值:这样 resolve() 用了别的超时值也会红。
 vi.mock("@/lib/model/timeout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/model/timeout")>()),
   withTimeoutFn: withTimeoutFnMock,
@@ -490,9 +491,9 @@ describe("manual reflection routes", () => {
       chunkId: 7,
       embed: expect.anything(),
     })
-    // 手动路径没有 promoter 的 resolve() 包超时,必须自带包装:裸 embed 会让
-    // HTTP 请求一直等一个挂死的本地 embedding。断言的是「用默认 embed 超时常量
-    // 包了裸 embed」,撤掉包装或改错常量都会红。
+    // 手动路径复用 promoter.resolve() 包超时:裸 embed 会让 HTTP 请求一直等
+    // 一个挂死的本地 embedding。断言的是「用默认 embed 超时常量包了裸 embed」,
+    // 撤掉 resolve 或改错常量都会红。
     expect(withTimeoutFnMock).toHaveBeenCalledWith(
       DEFAULT_EMBED_TIMEOUT_MS,
       embedMock
@@ -538,7 +539,7 @@ describe("manual reflection routes", () => {
         "human-reflection:qq:100:1",
         new Float32Array([1, 0, 0])
       )
-      realRepo.insertReflectionMeta(id, "qq", "100", "问", "答", "approved")
+      insertReflectionMeta(realRepo, id, "qq", "100", "问", "答", "approved")
       getAppContextMock.mockImplementation(
         () =>
           ({
