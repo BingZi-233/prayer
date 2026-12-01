@@ -105,6 +105,7 @@ export function auditCorpusFiles(
 export function readMarkdownCorpus(root: string): CorpusFile[] {
   const listed = listKbCorpusRelPaths(root, {
     onUnsafe: "throw",
+    label: "知识库审计",
     accept: (rel) => isKbRelPath(rel) && rel.endsWith(".md"),
     sort: true,
   })

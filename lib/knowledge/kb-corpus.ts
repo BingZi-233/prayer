@@ -44,8 +44,11 @@ export function listKbCorpusRelPaths(
     onUnsafe: KbCorpusUnsafeStrategy
     accept?: (rel: string) => boolean
     sort?: boolean
+    /** throw 策略报错文案前缀(audit 传「知识库审计」保持原文案)。 */
+    label?: string
   }
 ): ListKbCorpusResult {
+  const label = opts.label ?? "知识库"
   const accept = opts.accept ?? isKbIngestibleRelPath
   const root = resolve(/* turbopackIgnore: true */ rootInput)
   const empty = (unsafe: KbCorpusUnsafe[]): ListKbCorpusResult => ({
@@ -73,7 +76,7 @@ export function listKbCorpusRelPaths(
       opts.onUnsafe,
       {
         path: rootInput,
-        reason: "知识库根目录必须是非 symlink 目录",
+        reason: `${label}根目录必须是非 symlink 目录`,
         scope: "root",
         kind: "symlink",
       },
@@ -85,7 +88,7 @@ export function listKbCorpusRelPaths(
       opts.onUnsafe,
       {
         path: rootInput,
-        reason: "知识库根目录必须是非 symlink 目录",
+        reason: `${label}根目录必须是非 symlink 目录`,
         scope: "root",
         kind: "not-dir",
       },
@@ -122,7 +125,8 @@ export function listKbCorpusRelPaths(
         scope: "file",
         kind: "unsafe-path",
       }
-      if (opts.onUnsafe === "throw") throw new Error(`知识库路径不安全: ${rel}`)
+      if (opts.onUnsafe === "throw")
+        throw new Error(`${label}路径不安全: ${rel}`)
       unsafe.push(item)
       continue
     }
