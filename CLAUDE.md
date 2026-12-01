@@ -7,11 +7,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 命令（用 pnpm）
 
 - 开发管理后台 UI：`pnpm dev`（`next dev -H 0.0.0.0`）
-- 生产：`pnpm build && pnpm start`（或 `pnpm pm:start` 走 pm2）
+- 生产：`pnpm build && pnpm start`（或 pm2 走 `pnpm pm:restart` = stop → build → start --update-env；另有 `pm:stop|status|logs`）
 - 类型检查：`pnpm typecheck`（`tsc --noEmit`）
 - Lint：`pnpm lint` / 格式化：`pnpm format`
 - 测试全部：`pnpm test`；单个：`pnpm vitest run tests/lib/conversation/session.test.ts` 或按名 `pnpm vitest run -t "名字"`
 - 知识库入库：`pnpm ingest`（读 `docs/kb/**` → 本地嵌入 → sqlite-vec,幂等）
+- DB 运维/安全/KB 质检：`pnpm db:check|db:report|db:backup|db:restore-drill|db:retention`、`pnpm security:permissions`、`pnpm kb:audit|kb:freshness`
 - 三件套一键：`pnpm check`（= typecheck + lint + test）
 
 GitHub Actions 在 PR 与 main 推送时运行 `pnpm check` 和生产构建。声称完成前本地仍须跑 `pnpm check`，详细约定见 `docs/development.md`。
@@ -24,19 +25,20 @@ GitHub Actions 在 PR 与 main 推送时运行 `pnpm check` 和生产构建。�
 - **真实 LLM 是 MiniMax-M3,不是 Claude。** 所有 Anthropic 模型档（opus/sonnet/haiku）在 `data/claude-config/settings.json` 的 `env` 块里被映射到 `MiniMax-M3[1m]`（`ANTHROPIC_BASE_URL` 指向 MiniMax 的 Anthropic 兼容端点）。模型 + relay 凭据只在这个文件里,**不在 `.env`**,后台 UI 也不编辑这三项;运行时会剥掉继承来的 `ANTHROPIC_*`。该文件已 gitignore 且含明文 token,勿泄露。**该端点认 Anthropic prompt cache**(2026-09 实测:近 7 天主客服 370 次调用中 218 次 `cache_read>1k`),所以 system prompt 恒定、动态内容全放 user 侧、`tools:[]` 压前缀这些做法有实效,别当无用功删掉。
 - **生产严禁 `next dev`。** claude-agent-sdk 要在真实 Node runtime 调本地 `claude` 二进制,只有 `pnpm build && pnpm start` 才对;`next dev` 的 HMR websocket 跨 LAN 不稳会挂骨架屏。不支持 edge/serverless/Vercel 部署。
 - **`instrumentation.ts` 是启动入口**,仅在 Node runtime 跑,负责接 DB、config-store、runtime 并拉起 OneBot agent + 后台循环 + WS。管住那一个 `next start` 进程就管住了整个 agent。
-- pm2 用 fork 单实例,**不能 cluster**（native better-sqlite3 + 单条 WS 长连接）。`pm:enable/disable` 是 Linux/systemd+sudo,macOS 开发机上不适用。
+- pm2 用 fork 单实例,**不能 cluster**（native better-sqlite3 + 单条 WS 长连接）。`pm:enable/disable` 是 Linux/systemd+sudo,macOS 开发机上不适用。pm2 直接 exec `node_modules/next/dist/bin/next`（绕开 pnpm 子进程）,max_memory_restart 1G,需 pm2-logrotate。
+- 开发跳过 agent 启动：设 `PRAYER_SKIP_RUNTIME_BOOT=1`（仅 development 生效,由 `instrumentation.ts` 的 shouldBootRuntime 判定,见 instrumentation.ts:6）。
 
 ## 代码约定
 
 - **路径别名 `@/*` 指向仓库根**,没有 `src/`。
-- **Prettier:无分号 + 双引号**（`semi:false`, `singleQuote:false`, `trailingComma:es5`, printWidth 80）。不匹配 `pnpm format` 会全量重写。
+- **Prettier:无分号 + 双引号**(`.prettierrc`,`semi:false`, `singleQuote:false`, `trailingComma:es5`, printWidth 80)。带 prettier-plugin-tailwindcss（class 顺序会重排,勿手动排序）,`cn`/`cva` 视为 tailwind 函数。不匹配 `pnpm format` 会全量重写。
 - **测试放 `tests/`（镜像 `lib/` 结构),不与源码同目录** —— `include` 只认 `tests/**/*.test.ts`。
-- native 依赖（`better-sqlite3`、`sqlite-vec`、`@huggingface/transformers`）在 `next.config.ts` 的 `serverExternalPackages`,别打包。嵌入用本地 `Xenova/bge-small-zh-v1.5`。
+- native 依赖（`better-sqlite3`、`sqlite-vec`、`@huggingface/transformers`、`grammy`)在 `next.config.ts` 的 `serverExternalPackages`,别打包。嵌入用本地 `Xenova/bge-small-zh-v1.5`。
 - Next.js 16 与你熟悉的不同,写前先读 `node_modules/next/dist/docs/`（见 AGENTS.md）。
 
 ## 仓库结构
 
-`app/`（App Router:`/admin/*` 页面 + `/api/*` 路由）、`lib/`（五层:`core/` 无依赖的纯工具与地基（SQLite 数据访问与迁移、配置、日志、事件总线、通道词汇、UI 展示纯函数）、`channels/` 通道（QQ/TG）、`model/` 模型基座（SDK 环境与 query options、工具白名单、prompt 构造与 system prompt、drain、嵌入、JSON 输出、超时、用量计量）、`knowledge/` 知识库与反思、`conversation/` 会话与编排（Agent、网关、缓冲区、人工接管、后台循环）、以及组合根 `runtime.ts`）、`plugins/`（`cs`/`packyapi` 本地 MCP server）、`scripts/`（ingest）、`docs/kb/`（知识库源,gitignore）、`data/`+`logs/`（gitignore)。
+根级 `proxy.ts`（Next16 Proxy 层:同源校验/TRUST_PROXY/请求体上限,配合 next.config 的安全 headers）、`app/`（App Router:`/admin/*` 页面 + `/api/*` 与 `/health` `/login` 路由）、`lib/`（五层:`core/` 无依赖的纯工具与地基（SQLite 数据访问与迁移、配置、日志、事件总线、通道词汇、UI 展示纯函数）、`channels/` 通道（QQ/TG,discord 仅 README 占位未实现）、`model/` 模型基座（SDK 环境与 query options、工具白名单、prompt 构造与 system prompt、drain、嵌入、JSON 输出、超时、用量计量）、`knowledge/` 知识库与反思、`conversation/` 会话与编排（Agent、网关、缓冲区、人工接管、后台循环、pollers）、以及组合根 `runtime.ts`）、`.agents/`（skills 真身所在,`.claude/skills/*` 全是指向它的 symlink）、`plugins/`（`cs`/`packyapi` 本地 MCP server）、`scripts/`（ingest、db-maintenance、check-permissions、KB 质检）、`components/`+`hooks/`（管理后台 UI 组件）、`docs/`（`development.md`/`data-access.md`/`database-operations.md`,`docs/kb/` 为知识库源,gitignore）、`data/`+`logs/`（gitignore)。
 
 ## Git 约定
 
