@@ -283,11 +283,6 @@ export class Repo {
   ) {
     return this.reflection.countReflectionsByStatus(...args)
   }
-  insertReflectionMeta(
-    ...args: Parameters<ReflectionRepository["insertReflectionMeta"]>
-  ) {
-    return this.reflection.insertReflectionMeta(...args)
-  }
   setReflectionStatus(
     ...args: Parameters<ReflectionRepository["setReflectionStatus"]>
   ) {
@@ -306,17 +301,6 @@ export class Repo {
   ) {
     return this.reflection.recordPromoteFailure(...args)
   }
-  promoteReflection(
-    ...args: Parameters<ReflectionRepository["promoteReflection"]>
-  ) {
-    return this.reflection.promoteReflection(...args)
-  }
-  replaceReflectionEntries(
-    ...args: Parameters<ReflectionRepository["replaceReflectionEntries"]>
-  ) {
-    return this.reflection.replaceReflectionEntries(...args)
-  }
-
   // 主动回复留痕、质量标记与扫描进度。
   pruneProactiveReplies(
     ...args: Parameters<ProactiveRepository["pruneProactiveReplies"]>

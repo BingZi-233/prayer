@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import { openDb } from "@/lib/core/db/index"
 import { Repo } from "@/lib/core/db/repo"
+import { insertReflectionMeta } from "@/tests/helpers/reflection-seed"
 import { KB_SEARCH_SQL, kbSearchSql } from "@/lib/core/db/kb-sql"
 
 let db: ReturnType<typeof openDb>
@@ -69,13 +70,6 @@ describe("反思默认待审", () => {
     })
   })
 
-  it("promoteReflection 拒绝 pending", () => {
-    const id = addPending()
-    expect(repo.promoteReflection(id).ok).toBe(false)
-    repo.setReflectionStatus(id, "approved")
-    expect(repo.promoteReflection(id).ok).toBe(true)
-  })
-
   it("countReflectionsByStatus 与 status 过滤", () => {
     const a = addPending("甲")
     addPending("乙")
@@ -93,7 +87,6 @@ describe("反思默认待审", () => {
       pending: 1,
       approved: 2,
       rejected: 1,
-      promoted: 0,
       history: 0,
     })
     const pend = repo.reflectionEntrySummaries(300, 200, 500, "pending")
@@ -180,7 +173,7 @@ describe("反思默认待审", () => {
       "human-reflection:qq:100:5",
       vec()
     )
-    repo.insertReflectionMeta(id, "qq", "100", "q", "a", "approved")
+    insertReflectionMeta(repo, id, "qq", "100", "q", "a", "approved")
     db.prepare("UPDATE reflection_meta SET status = 'future'").run()
 
     expect(repo.countReflectionsByStatus().approved).toBe(1)

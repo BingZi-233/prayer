@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { openDb } from "@/lib/core/db/index"
 import { Repo } from "@/lib/core/db/repo"
+import {
+  insertReflectionMeta,
+  replaceReflectionEntries,
+} from "@/tests/helpers/reflection-seed"
 
 let db: ReturnType<typeof openDb>
 let repo: Repo
@@ -19,7 +23,7 @@ function seedReflection(content = "原有知识") {
     "human-reflection:tg:-100:1000",
     vector()
   )
-  repo.insertReflectionMeta(id, "tg", "-100", "原问题", "原答案", "approved")
+  insertReflectionMeta(repo, id, "tg", "-100", "原问题", "原答案", "approved")
   return id
 }
 
@@ -211,7 +215,8 @@ describe("知识库与反思原子性", () => {
     seedReflection("快照外的新知识")
     const before = snapshot()
     expect(() =>
-      repo.reflection.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         [id],
         [
           { content: "第一条", embedding: vector() },
@@ -231,7 +236,8 @@ describe("知识库与反思原子性", () => {
     db.exec(`CREATE TEMP TRIGGER fail_compaction BEFORE INSERT ON reflect_compactions
       BEGIN SELECT RAISE(ABORT, '整理记录失败'); END`)
     expect(() =>
-      repo.replaceReflectionEntries(
+      replaceReflectionEntries(
+        repo,
         [id],
         [{ content: "整理后", embedding: vector() }],
         2000,
