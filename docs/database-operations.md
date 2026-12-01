@@ -7,7 +7,7 @@
 
 - `runner.ts` 校验版本顺序，并让每一步迁移内容与 `user_version` 在同一事务提交。
 - `registry.ts` 是唯一的版本注册表，记录版本号、中文名称、首次升级和幂等修复入口。
-- `schema.ts` 保留 v1/v2 历史表转换及各版本实际 SQL，避免启动入口了解迁移细节。
+- 各版本 SQL 按版本分文件：`helpers.ts`、`v2-baseline.ts`、`v2-upgrade.ts`、`v3-v8.ts`、`v9-outbox.ts`、`v10-audit.ts`、`v11-review-ledger.ts`，避免启动入口了解迁移细节。
 - 数据库版本高于当前程序支持版本时，程序拒绝启动，防止旧程序误写新结构。
 - 不支持自动降级。迁移不可逆，首选前向修复；确需回滚程序版本时，只能整库回退到该版本之前的备份，备份之后写入的数据会丢失。
 - v11：`reflection_meta` 增加评审账本列 `review_state`、`review_attempts`、`review_note`，并把存量整理块（来源 `human-reflection:qq:0:*`）标为 `legacy`。

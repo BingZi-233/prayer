@@ -12,7 +12,5 @@ export function migrateDatabase(
 
 export { CURRENT_SCHEMA_VERSION, MIGRATIONS } from "./registry.ts"
 export { readUserVersion, runMigrationPlan } from "./runner.ts"
-export {
-  ensureQuestionTopicUnique,
-  migrateLegacySessionKeys,
-} from "./schema.ts"
+export { migrateLegacySessionKeys } from "./v2-upgrade.ts"
+export { ensureQuestionTopicUnique } from "./v3-v8.ts"

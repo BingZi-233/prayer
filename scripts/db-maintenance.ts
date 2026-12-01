@@ -18,7 +18,7 @@ import {
   DEFAULT_RETENTION_POLICY,
   inspectRetention,
   inspectTranscriptRetention,
-} from "../lib/core/db/retention.ts"
+} from "../lib/core/db/retention/index.ts"
 
 function sourcePath(value?: string): string {
   return canonicalDbPath(value ?? process.env.DB_PATH ?? "./data/agent.db")
