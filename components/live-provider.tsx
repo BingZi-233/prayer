@@ -48,12 +48,11 @@ export interface ChannelStatusView {
 export interface Status {
   state: string
   ready?: boolean
-  wsConnected: boolean
   sessionCount: number
   handoffQueue: number
   lastError?: string
   bootedAt?: number
-  channels?: ChannelStatusView[]
+  channels: ChannelStatusView[]
 }
 
 /** /api/overview 的结果指标(今日 0 点起) */

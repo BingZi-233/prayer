@@ -1104,7 +1104,8 @@ describe("ChannelRegistry", () => {
     expect(reg.isBypassEnabled("tg", "ok")).toBe(true)
     expect(reg.isBypassEnabled("tg", "blocked")).toBe(false)
     expect(reg.isBypassEnabled("qq", "any")).toBe(true)
-    // 未注册
-    expect(reg.isBypassEnabled("discord", "x")).toBe(true)
+    const empty = new ChannelRegistry()
+    expect(empty.isBypassEnabled("qq", "x")).toBe(true)
+    expect(empty.isBypassEnabled("tg", "x")).toBe(true)
   })
 })

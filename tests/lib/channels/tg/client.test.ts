@@ -190,6 +190,18 @@ describe("TelegramChannel", () => {
     return ch
   }
 
+  it("不宣称 supportsMemberList，也没有 listMembers", () => {
+    const ch = track(
+      new TelegramChannel("tok", {
+        getOffset: () => 0,
+        setOffset: () => {},
+        api: makeMockApi(),
+      })
+    )
+    expect(ch.capabilities.supportsMemberList).toBe(false)
+    expect("listMembers" in ch).toBe(false)
+  })
+
   it("getMe 成功后 connected，status 含 username 与 offset", async () => {
     const api = makeMockApi({ updatesQueue: [[]] })
     const ch = track(

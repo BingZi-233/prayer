@@ -3,12 +3,11 @@ import { getRuntime } from "@/lib/runtime"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import { getNameCache, type GroupNameRow } from "@/lib/core/chat/name-cache"
 
-function parseGroups(raw: unknown[]): GroupNameRow[] {
+function parseGroups(raw: { id: string; name: string }[]): GroupNameRow[] {
   return raw
     .map((g) => {
-      const o = g as { group_id?: unknown; group_name?: unknown }
-      const groupId = Number(o.group_id)
-      return { groupId, groupName: String(o.group_name ?? groupId) }
+      const groupId = Number(g.id)
+      return { groupId, groupName: String(g.name ?? groupId) }
     })
     .filter((g) => Number.isFinite(g.groupId) && g.groupId > 0)
 }
@@ -19,7 +18,7 @@ let groupsInflight: Promise<GroupNameRow[] | null> | null = null
 async function fetchGroupsFresh(): Promise<GroupNameRow[] | null> {
   if (groupsInflight) return groupsInflight
   groupsInflight = (async () => {
-    const raw = await getRuntime().getGroups()
+    const raw = await getRuntime().getGroups("qq")
     if (!Array.isArray(raw)) return null
     const list = parseGroups(raw)
     getNameCache().setGroupsList(list)
