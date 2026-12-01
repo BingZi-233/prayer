@@ -2,11 +2,7 @@ import { bus, emitErrorSafely } from "../../core/bus"
 import { logger } from "../../core/logger"
 import type { Repo } from "../../core/db/repo"
 import { AGENT_FALLBACK_TEXT, type Agent } from "../agent"
-import {
-  CURRENT_MESSAGE_HEADER,
-  isNoAnswerText,
-  PROACTIVE_SUFFIX,
-} from "../../model/prompt"
+import { CURRENT_MESSAGE_HEADER, isNoAnswerText } from "../../model/prompt"
 import {
   THREAD_USER_LINES,
   THREAD_OTHER_LINES,
@@ -33,6 +29,11 @@ import {
   PROACTIVE_MIN_SCAN_MS,
   PROACTIVE_MIN_SILENCE_MS,
 } from "../../core/config/schema"
+import {
+  buildProactivePrompt,
+  emitSilent,
+  groupByUser,
+} from "./unanswered-helpers"
 
 // 主动模式指令定义在 model/prompt.ts:预检索要按它剥前缀才能拿到干净的检索
 // query(见同模块 kbProbeText),这边只消费。
@@ -193,26 +194,7 @@ async function scanOnce(d: Resolved): Promise<void> {
       )
       // 每用户取 band 内最新一条为代表(questionTs=最新),对两条压制都是最宽松取值:
       // 只要用户最后一句仍无人应答就兜底。前文多句升序拼进 text 作上下文。
-      const byUser = new Map<
-        string,
-        {
-          text: string
-          lastText: string
-          questionTs: number
-          messageId: string | null
-          rowId: number
-        }
-      >()
-      for (const r of rows) {
-        const prev = byUser.get(r.userId)
-        byUser.set(r.userId, {
-          text: prev ? `${prev.text}\n${r.text}` : r.text,
-          lastText: r.text,
-          questionTs: r.createdAt,
-          messageId: r.messageId, // 代表 = band 内最后一条,引用它
-          rowId: r.id,
-        })
-      }
+      const byUser = groupByUser(rows)
 
       let hits = 0
       let candidates = 0
@@ -307,8 +289,7 @@ async function scanOnce(d: Resolved): Promise<void> {
           normalized.decision !== "answerable" &&
           normalized.decision !== "not_answerable"
         ) {
-          bus.emit("resolution.recorded", {
-            kind: "proactive_silent",
+          emitSilent({
             sessionKey: key,
             channel,
             chatId,
@@ -319,8 +300,7 @@ async function scanOnce(d: Resolved): Promise<void> {
           break
         }
         if (normalized.decision === "not_answerable") {
-          bus.emit("resolution.recorded", {
-            kind: "proactive_silent",
+          emitSilent({
             sessionKey: key,
             channel,
             chatId,
@@ -337,13 +317,12 @@ async function scanOnce(d: Resolved): Promise<void> {
         let result
         try {
           result = await d.agent.run(
-            `${PROACTIVE_SUFFIX}\n\n${promptBody}`,
+            buildProactivePrompt(promptBody),
             undefined,
             { sessionKey: key, channel, chatId, userId }
           )
         } catch (err) {
-          bus.emit("resolution.recorded", {
-            kind: "proactive_silent",
+          emitSilent({
             sessionKey: key,
             channel,
             chatId,
@@ -363,8 +342,7 @@ async function scanOnce(d: Resolved): Promise<void> {
         // 只有完整 success 才能外发;缺失/partial/failed 均可重试,
         // 不得把部分文本记为成功或推进游标。
         if (result.status !== "success") {
-          bus.emit("resolution.recorded", {
-            kind: "proactive_silent",
+          emitSilent({
             sessionKey: key,
             channel,
             chatId,
@@ -375,8 +353,7 @@ async function scanOnce(d: Resolved): Promise<void> {
           break
         }
         if (!isAnswer(result.text)) {
-          bus.emit("resolution.recorded", {
-            kind: "proactive_silent",
+          emitSilent({
             sessionKey: key,
             channel,
             chatId,

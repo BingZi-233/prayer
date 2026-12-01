@@ -4,6 +4,12 @@ import { logger } from "../core/logger"
 import { errorMessage, redactDiagnostic } from "../core/log-context"
 import type { Channel, ChannelId, ChannelStatus } from "../core/chat/types"
 import type { OutboundStore, OutboxRecord } from "../core/chat/outbox"
+import { OutboxRetryLoop } from "./outbox-retry-loop"
+import {
+  failDelivery as failOutboundDelivery,
+  persistFailedDelivery as persistOutboundFailure,
+  recordDelivery as emitDeliveryRecorded,
+} from "./delivery-accounting"
 
 const DEFAULT_STOP_TIMEOUT_MS = 1000
 
@@ -17,10 +23,7 @@ export class ChannelRegistry {
   private map = new Map<ChannelId, Channel>()
   private startErrors = new Map<ChannelId, string>()
   private listening = false
-  private retryTimer?: ReturnType<typeof setInterval>
-  private retryGeneration = 0
-  private retryStopping = false
-  private retryInFlight = new Set<Promise<void>>()
+  private readonly retryLoop = new OutboxRetryLoop()
   constructor(
     private readonly opts: {
       outbox?: OutboundStore
@@ -115,30 +118,27 @@ export class ChannelRegistry {
   }
 
   async startAll(): Promise<PromiseSettledResult<void>[]> {
-    this.retryStopping = false
+    this.retryLoop.resume()
     this.startErrors.clear()
     this.ensureListening()
-    if (this.opts.outbox && !this.retryTimer)
-      this.retryTimer = setInterval(() => {
+    if (this.opts.outbox)
+      this.retryLoop.ensureTimer(this.opts.retryMs ?? 1000, () => {
         // Timer callbacks do not observe returned promises. Keep storage or
         // adapter failures on the operational error bus instead of creating
         // an unhandled rejection that can destabilize the process.
         void this.retryDue().catch((err) => {
           const message = redactDiagnostic(errorMessage(err))
-          logger.error(
-            `[registry] outbox retry failed: ${message}`,
-            {
-              scope: "outbox.retry",
-              raw: err instanceof Error ? err.stack : String(err),
-            }
-          )
+          logger.error(`[registry] outbox retry failed: ${message}`, {
+            scope: "outbox.retry",
+            raw: err instanceof Error ? err.stack : String(err),
+          })
           emitErrorSafely({
             scope: "outbox.retry",
             err,
             userVisible: false,
           })
         })
-      }, this.opts.retryMs ?? 1000)
+      })
     const entries = [...this.map.values()]
     // Wrap invocation in a microtask so adapters that throw synchronously are
     // handled by allSettled just like ordinary rejected start promises.
@@ -174,18 +174,12 @@ export class ChannelRegistry {
   }
 
   async stopAll(): Promise<void> {
-    this.retryStopping = true
-    this.retryGeneration++
     // Stop scheduling retries before awaiting adapters; otherwise a slow
     // channel.stop() can race an outbox send against the teardown path.
-    if (this.retryTimer) {
-      clearInterval(this.retryTimer)
-      this.retryTimer = undefined
-    }
+    const retries = this.retryLoop.stop()
     this.stopListening()
     // A retry may already be inside channel.send(). Drain it before stopping
     // adapters so an old registry cannot finish a send/write after reconfigure.
-    const retries = [...this.retryInFlight]
     if (!(await this.waitForSettled(retries, this.stopTimeoutMs()))) {
       const err = new Error(
         `outbox retry drain timed out after ${this.stopTimeoutMs()}ms; sending leases retained`
@@ -245,9 +239,6 @@ export class ChannelRegistry {
   private now(): number {
     return this.opts.now?.() ?? Date.now()
   }
-  private retryDelayMs(attempts: number): number {
-    return Math.min(60000, 1000 * Math.pow(2, Math.max(0, attempts - 1)))
-  }
   private stopTimeoutMs(): number {
     const value = this.opts.stopTimeoutMs
     return Number.isFinite(value)
@@ -269,32 +260,18 @@ export class ChannelRegistry {
     return result
   }
   private retryDue(): Promise<void> {
-    const generation = this.retryGeneration
-    const work = this.retryDueForGeneration(generation)
-    this.retryInFlight.add(work)
-    work.then(
-      () => this.retryInFlight.delete(work),
-      () => this.retryInFlight.delete(work)
+    return this.retryLoop.run((generation) =>
+      this.retryDueForGeneration(generation)
     )
-    return work
   }
 
   private async retryDueForGeneration(generation: number): Promise<void> {
-    if (
-      !this.opts.outbox ||
-      this.retryStopping ||
-      generation !== this.retryGeneration
-    )
-      return
+    if (!this.opts.outbox || !this.retryLoop.isLive(generation)) return
     // Claim one row per tick: the lease starts when claimDue runs, so claiming
     // a batch and then sending sequentially can let later rows expire before
     // their turn (the channel deadline is already close to the 30s lease).
     for (const r of this.opts.outbox.claimDue(1, this.now())) {
-      if (
-        this.retryStopping ||
-        generation !== this.retryGeneration
-      )
-        return
+      if (!this.retryLoop.isLive(generation)) return
       const ch = this.map.get(r.action.channel)
       if (!ch) {
         const msg = `channel not registered: ${r.action.channel}`
@@ -309,11 +286,7 @@ export class ChannelRegistry {
       try {
         await ch.send(r.action)
       } catch (e) {
-        if (
-          this.retryStopping ||
-          generation !== this.retryGeneration
-        )
-          return
+        if (!this.retryLoop.isLive(generation)) return
         const msg = this.logDispatchFailure(
           r.action,
           e,
@@ -323,11 +296,7 @@ export class ChannelRegistry {
         this.persistFailedDelivery(r, r.action, msg)
         continue
       }
-      if (
-        this.retryStopping ||
-        generation !== this.retryGeneration
-      )
-        return
+      if (!this.retryLoop.isLive(generation)) return
       try {
         const marked = this.opts.outbox.markSent(r.id, this.now(), r.claimToken)
         if (marked) this.recordDelivery(r.action, "sent")
@@ -346,7 +315,9 @@ export class ChannelRegistry {
         status = c.status()
       } catch (err) {
         const message = redactDiagnostic(errorMessage(err))
-        const statusError = new Error(`channel ${c.id} status failed: ${message}`)
+        const statusError = new Error(
+          `channel ${c.id} status failed: ${message}`
+        )
         logger.error(`[registry] ${statusError.message}`, {
           scope: `channel.${c.id}.status`,
           channel: c.id,
@@ -375,20 +346,13 @@ export class ChannelRegistry {
     status: EventMap["delivery.recorded"]["status"],
     error?: string
   ): void {
-    const event: EventMap["delivery.recorded"] = {
-      deliveryKey: action.deliveryKey!,
-      resolutionKey: action.resolutionKey,
+    emitDeliveryRecorded(
+      () => this.now(),
+      action,
       status,
-      at: this.now(),
-    }
-    if (error !== undefined) event.error = redactDiagnostic(error)
-    try {
-      bus.emit("delivery.recorded", event)
-    } catch (observerError) {
-      // A delivery observer is persistence/telemetry after transport. Keep
-      // transport authoritative and classify observer failure accordingly.
-      this.logOutboxFailure(action, observerError, "outbox.persist")
-    }
+      error,
+      (a, err, scope) => this.logOutboxFailure(a, err, scope)
+    )
   }
 
   private persistFailedDelivery(
@@ -396,11 +360,14 @@ export class ChannelRegistry {
     action: ActionSend,
     error: string
   ): void {
-    try {
-      this.failDelivery(record, action, error)
-    } catch (persistError) {
-      this.logOutboxFailure(action, persistError, "outbox.persist")
-    }
+    persistOutboundFailure(
+      this.opts.outbox,
+      () => this.now(),
+      record,
+      action,
+      error,
+      (a, err, scope) => this.logOutboxFailure(a, err, scope)
+    )
   }
 
   private failDelivery(
@@ -408,14 +375,14 @@ export class ChannelRegistry {
     action: ActionSend,
     error: string
   ): void {
-    const safeError = redactDiagnostic(error)
-    const marked = this.opts.outbox?.markFailed(
-      record.id,
-      safeError,
-      this.now() + this.retryDelayMs(record.attempts),
-      record.claimToken
+    failOutboundDelivery(
+      this.opts.outbox,
+      () => this.now(),
+      record,
+      action,
+      error,
+      (a, err, scope) => this.logOutboxFailure(a, err, scope)
     )
-    if (marked) this.recordDelivery(action, "failed", safeError)
   }
 
   private handleUnregistered(a: ActionSend): void {

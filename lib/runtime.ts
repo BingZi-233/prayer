@@ -17,47 +17,22 @@ import { CHANNEL_META } from "./core/chat/channel-meta"
 import { ChannelRegistry } from "./channels/registry"
 import { createChannels, type ChannelFactoryContext } from "./channels/factory"
 import { resolveRuntimeChatConfig } from "./core/chat/enabled-chats"
-import { resolveBrand } from "./core/brand"
-import { redactSensitive } from "./core/log-context"
+import { makeSerialQueue } from "./runtime/serial-queue"
+import {
+  mapAgentDeps,
+  mapAssembleDeps,
+  resolveRuntimeBrand,
+} from "./runtime/config-mapping"
+import {
+  buildRuntimeReadiness,
+  buildRuntimeStatus,
+  type RuntimeReadiness,
+  type RuntimeState,
+  type RuntimeStatus,
+} from "./runtime/status"
 
-export type RuntimeState =
-  "stopped" | "starting" | "running" | "degraded" | "error"
-
-export interface RuntimeStatus {
-  state: RuntimeState
-  /** 运行管线已装配且所有必要通道当前可用。 */
-  ready: boolean
-  sessionCount: number
-  handoffQueue: number
-  lastError?: string
-  bootedAt?: number
-  /** 停机为空数组；启动失败为 failureChannels 快照。 */
-  channels: ChannelStatus[]
-}
-
-export interface RuntimeReadiness {
-  ready: boolean
-  state: RuntimeState
-  /** 由凭据、启用会话、管理面和实际注册通道汇总出的必要通道。 */
-  requiredChannels: ChannelId[]
-  /** 尚未启动、未连接或带错误的必要通道。 */
-  unavailableChannels: ChannelStatus[]
-  channels: ChannelStatus[]
-  lastError?: string
-}
-
-/**
- * 状态接口给管理 API 共用：只有明确的启动错误才算本次应用失败。
- * 通道刚启动、尚在建立长连接时会短暂 degraded 但没有 lastError，不能把
- * 这种异步连接窗口误报成配置写入失败；/health/ready 会继续返回 503。
- */
-export function runtimeFailureMessage(
-  status: Pick<RuntimeStatus, "state" | "lastError">
-): string | undefined {
-  if (status.state === "error") return status.lastError ?? "运行时启动失败"
-  if (status.state === "degraded" && status.lastError) return status.lastError
-  return undefined
-}
+export type { RuntimeReadiness, RuntimeState, RuntimeStatus }
+export { runtimeFailureMessage } from "./runtime/status"
 
 // 管理 API 的配置、插件和重启操作共用一条进程内队列。放到 globalThis，
 // 让 Next 的分路由 server bundle 也不会各自持有一把锁；RuntimeManager
@@ -68,16 +43,9 @@ const mutationState = (() => {
   }
   return (root.__prayerRuntimeMutation ??= { queue: Promise.resolve() })
 })()
+const serializeMutation = makeSerialQueue(mutationState)
 export function serializeRuntimeMutation<T>(fn: () => Promise<T>): Promise<T> {
-  const previous = mutationState.queue
-  let release!: () => void
-  mutationState.queue = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  return previous
-    .catch(() => undefined)
-    .then(fn)
-    .finally(() => release())
+  return serializeMutation(fn)
 }
 
 export interface RuntimeBuilders {
@@ -106,33 +74,27 @@ async function defaultBuilders(): Promise<RuntimeBuilders> {
     openDb: (p) => sharedDb(p),
     makeRepo: (db) => new Repo(db as never),
     makeAgent: (cfg, repo) =>
-      new Agent({
-        // 支持链接注入 system prompt,办不了事务时引导
-        systemPrompt: "",
-        brand: resolveBrand({
-          name: cfg.brandName,
-          description: cfg.brandDescription,
-        }),
-        supportUrl: cfg.supportUrl,
-        concise: cfg.conciseReply,
-        // 预检索注入:每轮先给候选片段,避免 resume 长会话凭记忆跳过检索
-        // (实测覆盖率曾掉到 11%~70%)。候选不是最终依据,易变业务数据仍须调对应工具;
-        // 关掉则退回纯知识库 / 业务工具路径。
-        kbPrefetch: cfg.kbPrefetchEnabled
-          ? makeKbPrefetch({
-              repo,
-              embed,
-              topK: cfg.kbPrefetchTopK,
-              maxDistance: cfg.kbPrefetchMaxDistance,
-              // 去重记忆与会话续接窗口对齐:超窗后会开新对话,片段不再在 context 里
-              memoTtlMs: cfg.resumeTtlMs,
-            })
-          : undefined,
-        // 不显式传 pluginPaths:业务插件及其 MCP server 唯一由 CLAUDE_CONFIG_DIR/settings.json
-        // 的 enabledPlugins(settingSources:["user"])加载,避免与显式 plugins 双加载/冲突。
-        // web 插件管理器通过 claude plugin CLI 管理 enabledPlugins + cache。
-        // 知识库检索由 cs 插件的 MCP server 承载,其子进程经 env DB_PATH(见 start)打开 DB。
-      }),
+      new Agent(
+        mapAgentDeps(cfg, {
+          // 预检索注入:每轮先给候选片段,避免 resume 长会话凭记忆跳过检索
+          // (实测覆盖率曾掉到 11%~70%)。候选不是最终依据,易变业务数据仍须调对应工具;
+          // 关掉则退回纯知识库 / 业务工具路径。
+          kbPrefetch: cfg.kbPrefetchEnabled
+            ? makeKbPrefetch({
+                repo,
+                embed,
+                topK: cfg.kbPrefetchTopK,
+                maxDistance: cfg.kbPrefetchMaxDistance,
+                // 去重记忆与会话续接窗口对齐:超窗后会开新对话,片段不再在 context 里
+                memoTtlMs: cfg.resumeTtlMs,
+              })
+            : undefined,
+        })
+      ),
+    // 不显式传 pluginPaths:业务插件及其 MCP server 唯一由 CLAUDE_CONFIG_DIR/settings.json
+    // 的 enabledPlugins(settingSources:["user"])加载,避免与显式 plugins 双加载/冲突。
+    // web 插件管理器通过 claude plugin CLI 管理 enabledPlugins + cache。
+    // 知识库检索由 cs 插件的 MCP server 承载,其子进程经 env DB_PATH(见 start)打开 DB。
     assemble,
     // 通道构造走 createChannels 默认工厂表；测试通过 channelOverrides 覆盖
   }
@@ -154,62 +116,31 @@ export class RuntimeManager {
   private unbindToolStats?: () => void
   // 每个 manager 仍保留实例级队列，保护测试/多实例调用者；管理 API 另用
   // serializeRuntimeMutation 包住配置和插件文件 mutation 的完整事务。
-  private lifecycle: Promise<void> = Promise.resolve()
-
-  private serialize<T>(fn: () => Promise<T>): Promise<T> {
-    const previous = this.lifecycle
-    let release!: () => void
-    this.lifecycle = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    return previous
-      .catch(() => undefined)
-      .then(fn)
-      .finally(() => release())
-  }
+  private serialize = makeSerialQueue()
 
   getStatus(): RuntimeStatus {
     const channels = this.registry?.status() ?? this.failureChannels
-    const ready = this.isReady(channels)
-    return {
-      state: this.effectiveState(ready),
-      ready,
+    return buildRuntimeStatus({
+      state: this.state,
+      channels,
+      requiredChannels: this.requiredChannels,
+      failureRequiredChannels: this.failureRequiredChannels,
       sessionCount: this.repo ? this.repo.countSessions() : 0,
       handoffQueue: this.repo ? this.repo.countHumanSessions() : 0,
-      lastError: this.safeDiagnostic(this.lastError),
+      lastError: this.lastError,
       bootedAt: this.bootedAt,
-      channels: channels.map((channel) => this.safeChannelStatus(channel)),
-    }
+    })
   }
 
   getReadiness(): RuntimeReadiness {
     const channels = this.registry?.status() ?? this.failureChannels
-    const required =
-      this.requiredChannels.length > 0
-        ? this.requiredChannels
-        : this.failureRequiredChannels
-    const byId = new Map(channels.map((channel) => [channel.id, channel]))
-    const unavailableChannels = required
-      .map(
-        (id) =>
-          byId.get(id) ?? {
-            id,
-            connected: false,
-            lastError:
-              "channel not registered (missing credentials or adapter)",
-          }
-      )
-      .filter((channel) => !channel.connected || !!channel.lastError)
-    return {
-      ready: this.isReady(channels),
-      state: this.effectiveState(this.isReady(channels)),
-      requiredChannels: [...required],
-      unavailableChannels: unavailableChannels.map((channel) =>
-        this.safeChannelStatus(channel)
-      ),
-      channels: channels.map((channel) => this.safeChannelStatus(channel)),
-      lastError: this.safeDiagnostic(this.lastError),
-    }
+    return buildRuntimeReadiness({
+      state: this.state,
+      channels,
+      requiredChannels: this.requiredChannels,
+      failureRequiredChannels: this.failureRequiredChannels,
+      lastError: this.lastError,
+    })
   }
 
   getChannel(id: ChannelId): Channel | undefined {
@@ -280,43 +211,18 @@ export class RuntimeManager {
       const registry = new ChannelRegistry({ outbox: repo.outbox })
       this.registry = registry
 
-      this.teardown = builders.assemble({
-        repo,
-        botQQ: cfg.botQQ,
-        extraAtQQs: cfg.extraAtQQs,
-        enabledChats,
-        adminSurface,
-        isBypassEnabled: (channel, chatId) =>
-          registry.isBypassEnabled(channel, chatId),
-        agent,
-        reflectScanMs: cfg.reflectScanMs,
-        reflectLookbackMs: cfg.reflectLookbackMs,
-        reflectSettleMs: cfg.reflectSettleMs,
-        reflectWindowMax: cfg.reflectWindowMax,
-        reflectPromoteMs: cfg.reflectPromoteMs,
-        reflectPromoteMinEntries: cfg.reflectPromoteMinEntries,
-        reflectPromoteMaxPerRun: cfg.reflectPromoteMaxPerRun,
-        reflectNotifyAdmin: cfg.reflectNotifyAdmin,
-        resumeTtlMs: cfg.resumeTtlMs,
-        proactiveEnabled: cfg.proactiveEnabled,
-        proactiveScanMs: cfg.proactiveScanMs,
-        proactiveSilenceMs: cfg.proactiveSilenceMs,
-        proactiveMaxPerScan: cfg.proactiveMaxPerScan,
-        proactiveCandidateBudget: cfg.proactiveCandidateBudget,
-        handoffTimeoutMin: cfg.handoffTimeoutMin,
-        brand: resolveBrand({
-          name: cfg.brandName,
-          description: cfg.brandDescription,
-        }),
-        supportUrl: cfg.supportUrl,
-        ackEnabled: cfg.ackEnabled,
-        maxReplyChars: cfg.maxReplyChars,
-        topicScanMs: cfg.topicScanMs,
-        topicSettleMs: cfg.topicSettleMs,
-        topicWindowMax: cfg.topicWindowMax,
-        topicPromptMax: cfg.topicPromptMax,
-        groupPolicies: cfg.groupPolicies,
-      })
+      const brand = resolveRuntimeBrand(cfg)
+      this.teardown = builders.assemble(
+        mapAssembleDeps(cfg, {
+          repo,
+          agent,
+          enabledChats,
+          adminSurface,
+          isBypassEnabled: (channel, chatId) =>
+            registry.isBypassEnabled(channel, chatId),
+          brand,
+        })
+      )
 
       // 表驱动注册：默认工厂 + 测试 overrides
       const channels = createChannels({
@@ -453,40 +359,6 @@ export class RuntimeManager {
       await this.stopUnlocked()
       await this.startUnlocked(cfg, builders)
     })
-  }
-
-  private isReady(channels: ChannelStatus[]): boolean {
-    if (this.state !== "running") return false
-    const byId = new Map(channels.map((channel) => [channel.id, channel]))
-    const required =
-      this.requiredChannels.length > 0
-        ? this.requiredChannels
-        : this.failureRequiredChannels
-    return required.every((id) => {
-      const channel = byId.get(id)
-      return !!channel && channel.connected && !channel.lastError
-    })
-  }
-
-  /**
-   * QQ/TG 的 start() 会先启动后台连接循环再返回，因此 Promise fulfilled
-   * 只代表“启动已受理”，不代表通道已经可用。对外状态必须跟实时连接态走，
-   * 否则 readiness 已经 503 时管理面仍会误报 running。
-   */
-  private effectiveState(ready: boolean): RuntimeState {
-    return this.state === "running" && !ready ? "degraded" : this.state
-  }
-
-  private safeDiagnostic(value?: string): string | undefined {
-    return value == null ? undefined : redactSensitive(value).slice(0, 500)
-  }
-
-  private safeChannelStatus(status: ChannelStatus): ChannelStatus {
-    return {
-      ...status,
-      lastError: this.safeDiagnostic(status.lastError),
-      detail: this.safeDiagnostic(status.detail),
-    }
   }
 }
 
