@@ -5,15 +5,10 @@ import {
   USER_MESSAGE_BEGIN,
   USER_MESSAGE_END,
 } from "./prompt"
+import { CS_KB_TOOL_ID, PACKY_TOOL_ID, mcpToolShortName } from "./tool-policy"
 
-/**
- * 面向模型的实时业务工具 / 知识库工具短名。
- * 必须与 lib/model/tool-policy.ts 的 PACKY_TOOL、CS_KB_TOOL 短名一致
- * (MCP 工具全名为 mcp__plugin_<插件>_<server>__<工具>);插件改名时这里要同步,
- * 否则提示词会指示模型调用不存在的工具。
- */
-const REALTIME_TOOL_NAME = "packy"
-const KB_TOOL_NAME = "kb_search"
+const REALTIME_TOOL_NAME = mcpToolShortName(PACKY_TOOL_ID)
+const KB_TOOL_NAME = mcpToolShortName(CS_KB_TOOL_ID)
 
 /**
  * 正文长度上限(字符)。生产模型上下文 ≥200K,长度不是约束,本上限只防无节制膨胀。
