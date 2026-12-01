@@ -23,8 +23,8 @@ export interface OrchestratorDeps {
   ackText?: string
   /**
    * classify 单次超时(ms):排在 ACK 后、handle 内,避免分类拖死该会话串行链。
-   * 超时 fail-open 归 normal。默认 15s;<=0 关闭。intent 自身另有 30s 硬超时
-   * 放弃挂起的 drainQuery(不 abort,与其它无 abort 站点一致)。
+   * 超时 fail-open 归 normal。默认 15s;<=0 关闭。会话链等待以这里为准;
+   * intent 自身的 30s 超时只兜底不经 orchestrator 的调用方,二者都不 abort 底层 query。
    */
   classifyTimeoutMs?: number
   /**

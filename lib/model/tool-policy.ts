@@ -77,6 +77,8 @@ export const PACKY_TOOL_ID: McpToolId = {
 export const CS_KB_TOOL = mcpToolFullName(CS_KB_TOOL_ID)
 export const PACKY_TOOL = mcpToolFullName(PACKY_TOOL_ID)
 
+// 非 MCP 宿主工具只放行 Skill。WebSearch / WebFetch 禁用:整页正文/检索结果塞进 context 后
+// 永久留在会话里,即便命中缓存按 0.1x 计费,每轮重发的绝对量仍显著。Bash / Read 亦禁用。
 const SKILL_TOOL = "Skill"
 
 // 只放行经过审查的 MCP server/tool；第三方插件新增工具必须显式配置，避免

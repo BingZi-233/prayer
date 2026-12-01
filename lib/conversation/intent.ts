@@ -66,7 +66,10 @@ function parseIntent(s: string): Intent {
   }
 }
 
-/** 分类 LLM 硬超时:短判定任务,超时 fail-open 归 normal,防 relay 挂起拖死会话链 */
+/**
+ * 分类 LLM 硬超时:超时 fail-open 归 normal。主链路由 orchestrator 的 15s 竞速先生效;
+ * 此值兜底其它直接调用方。不 abort,挂起的 query 仅被放弃等待。
+ */
 const DEFAULT_INTENT_TIMEOUT_MS = 30_000
 
 export interface IntentClassifierDeps {
