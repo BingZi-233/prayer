@@ -558,6 +558,7 @@ describe("repo 主动兜底支持", () => {
     seed("201", null, "问题B", 300)
     seed("202", "admin", "管理发言", 400) // 管理,排除
     seed("203", "owner", "群主发言", 450) // 群主,排除
+    seed("204", "bot", "客服自己的话", 350) // 客服留痕,排除
     seed("200", "member", "太新", 900) // > until,排除
     const rows = r.groupMemberMessagesBetween("qq", "100", 100, 500)
     expect(rows.map((row) => row.text)).toEqual(["问题A", "问题B"])

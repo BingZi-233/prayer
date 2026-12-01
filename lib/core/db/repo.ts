@@ -139,6 +139,11 @@ export class Repo {
   ) {
     return this.messages.recentUserGroupMessages(...args)
   }
+  recentThreadMessages(
+    ...args: Parameters<MessagesRepository["recentThreadMessages"]>
+  ) {
+    return this.messages.recentThreadMessages(...args)
+  }
   groupsWithAdminMessagesUpTo(
     ...args: Parameters<MessagesRepository["groupsWithAdminMessagesUpTo"]>
   ) {
@@ -337,6 +342,11 @@ export class Repo {
     ...args: Parameters<ProactiveRepository["insertProactiveReply"]>
   ) {
     return this.proactive.insertProactiveReply(...args)
+  }
+  recentBotReplies(
+    ...args: Parameters<ProactiveRepository["recentBotReplies"]>
+  ) {
+    return this.proactive.recentBotReplies(...args)
   }
   setProactiveQuality(
     ...args: Parameters<ProactiveRepository["setProactiveQuality"]>

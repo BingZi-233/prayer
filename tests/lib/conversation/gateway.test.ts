@@ -469,7 +469,8 @@ describe("gateway", () => {
     )
     const q = await qualified
     expect(q.text).toContain("刚才的订单号是 ABC")
-    expect(q.text).toContain("【用户近期发言")
+    expect(q.text).toContain("【近期群聊")
+    expect(q.text).toContain("该用户:")
     expect(send).not.toHaveBeenCalled()
   })
 
@@ -523,8 +524,8 @@ describe("gateway", () => {
     expect(qualified).not.toHaveBeenCalled()
   })
 
-  it("recentUserGroupMessages 抛错 → 有正文仍 qualified,并 error.occurred", async () => {
-    vi.spyOn(repo, "recentUserGroupMessages").mockImplementation(() => {
+  it("recentThreadMessages 抛错 → 有正文仍 qualified,并 error.occurred", async () => {
+    vi.spyOn(repo, "recentThreadMessages").mockImplementation(() => {
       throw new Error("db down")
     })
     const errP = new Promise<ErrorOccurred>((res) =>
@@ -541,6 +542,23 @@ describe("gateway", () => {
     expect(err.sessionKey).toBe(SK)
     expect(err.channel).toBe("qq")
     expect(err.chatId).toBe("1")
+  })
+
+  it("线程带上群管和客服上一句，当前消息单独成段", async () => {
+    repo.bufferGroupMessage("qq", "1", "2", "member", "走代理超时", "t-user")
+    repo.bufferGroupMessage("qq", "1", "9", "admin", "你换热点了吗", "t-admin")
+    repo.bufferGroupMessage("qq", "1", "bot", "bot", "把地址改成中转", "t-bot")
+    const p = collectQualified()
+    bus.emit(
+      "message.received",
+      qqMsg({ messageId: "t-now", rawText: "换成热点还是这样", atList: [BOT] })
+    )
+    const q = await p
+    expect(q.text).toContain("该用户: 走代理超时")
+    expect(q.text).toContain("群管: 你换热点了吗")
+    expect(q.text).toContain("客服: 把地址改成中转")
+    expect(q.text).toContain("【当前消息】\n换成热点还是这样")
+    expect(q.text).not.toContain("换成热点还是这样\n换成热点还是这样")
   })
 
   it("纯 @ 有 prior → lastQuestion 用 prior 末条", async () => {

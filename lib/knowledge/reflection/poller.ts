@@ -314,7 +314,7 @@ async function scanOnce(d: Resolved): Promise<void> {
       continue
     }
     try {
-      const window = d.repo.groupReflectionWindow(
+      const rawWindow = d.repo.groupReflectionWindow(
         channel,
         chatId,
         cursor,
@@ -322,7 +322,14 @@ async function scanOnce(d: Resolved): Promise<void> {
         PRE_CONTEXT,
         d.windowMax
       )
-      if (!window.length) continue
+      if (!rawWindow.length) continue
+      // 客服自己的话不进反思，避免把上一轮答错的内容再学回去。
+      // 这一窗只剩客服发言时推进游标，否则会每轮重读同一段。
+      const window = rawWindow.filter((m) => m.senderRole !== "bot")
+      if (!window.length) {
+        d.repo.setGroupReflectCursor(channel, chatId, until)
+        continue
+      }
       const transcript = window
         .map((m) =>
           JSON.stringify({

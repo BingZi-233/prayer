@@ -116,6 +116,44 @@ export class MessagesRepository {
     return !!row
   }
 
+  /**
+   * 触发消息之前的群聊线程。sinceTs 通常取 max(priorSince, now-窗口)。
+   * untilTs 把「当前这句之后才出现的话」留在外面；excludeMessageId 防当前消息还没提交时被自己看见。
+   * 升序返回，调用方再裁成短线程。
+   */
+  recentThreadMessages(
+    channel: string,
+    chatId: string,
+    sinceTs: number,
+    limit: number,
+    opts?: { excludeMessageId?: string; untilTs?: number }
+  ): GroupMessage[] {
+    if (limit <= 0) return []
+    const untilTs = opts?.untilTs
+    const exclude = opts?.excludeMessageId
+    const rows = this.sql
+      .prepare<GroupMessageRow>(
+        `SELECT user_id, sender_role, text, created_at FROM group_messages
+         WHERE channel = ? AND group_id = ? AND created_at > ?
+           AND (? IS NULL OR created_at <= ?)
+           AND (? IS NULL OR message_id IS NULL OR message_id != ?)
+           AND length(trim(text)) > 0
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`
+      )
+      .all(
+        channel,
+        chatId,
+        sinceTs,
+        untilTs ?? null,
+        untilTs ?? null,
+        exclude ?? null,
+        exclude ?? null,
+        limit
+      )
+    return rows.map(mapGroupMessage).reverse()
+  }
+
   // 某 chat sinceTs 之后最近 limit 条,按时间升序返回
   groupMessageWindow(
     channel: string,
@@ -178,6 +216,7 @@ export class MessagesRepository {
 
   // 某 chat (afterTs, untilTs] 内的非管理发言(member/NULL),升序。主动兜底候选原料。
   // 排除 @bot 消息:那归主链路处理,不作「无人应答」候选。
+  // 排除 sender_role=bot:那是客服自己记下的答案,不能当成待答问题。
   groupMemberMessagesBetween(
     channel: string,
     chatId: string,
@@ -188,7 +227,7 @@ export class MessagesRepository {
       .prepare<MemberMessageRow>(
         `SELECT id, user_id, text, created_at, message_id FROM group_messages
          WHERE channel = ? AND group_id = ? AND created_at > ? AND created_at <= ?
-           AND (sender_role IS NULL OR sender_role NOT IN ('owner','admin'))
+           AND (sender_role IS NULL OR sender_role NOT IN ('owner','admin','bot'))
            AND mentioned_bot = 0
          ORDER BY created_at ASC`
       )

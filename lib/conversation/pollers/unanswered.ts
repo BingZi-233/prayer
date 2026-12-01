@@ -2,7 +2,18 @@ import { bus, emitErrorSafely } from "../../core/bus"
 import { logger } from "../../core/logger"
 import type { Repo } from "../../core/db/repo"
 import { AGENT_FALLBACK_TEXT, type Agent } from "../agent"
-import { isNoAnswerText, PROACTIVE_SUFFIX } from "../../model/prompt"
+import {
+  CURRENT_MESSAGE_HEADER,
+  isNoAnswerText,
+  PROACTIVE_SUFFIX,
+} from "../../model/prompt"
+import {
+  THREAD_FETCH_LIMIT,
+  THREAD_OTHER_LINES,
+  THREAD_WINDOW_MS,
+  assembleThread,
+  formatThreadContext,
+} from "../prior-context"
 import type { SessionStore } from "../session"
 import type {
   AnswerabilityClassifier,
@@ -110,11 +121,7 @@ function resolve(d: UnansweredPollerDeps): Resolved {
   const maxPerScan = positiveInt(d.maxPerScan, 2, PROACTIVE_MAX_PER_SCAN)
   const maxCandidatesPerScan = Math.max(
     maxPerScan,
-    positiveInt(
-      d.maxCandidatesPerScan,
-      12,
-      PROACTIVE_MAX_CANDIDATES_PER_SCAN
-    )
+    positiveInt(d.maxCandidatesPerScan, 12, PROACTIVE_MAX_CANDIDATES_PER_SCAN)
   )
   return {
     repo: d.repo,
@@ -229,10 +236,53 @@ async function scanOnce(d: Resolved): Promise<void> {
         }
         // 预算统计的是实际进入判定/生成门的候选,而不是被前置压制的消息。
         candidates++
-        // 门1:可答性
+        // 上文：此人已处理过的话、群管/群友、客服上一轮。当前 band 里此人的句子留在 text。
+        let promptBody = text
+        try {
+          const since = Math.max(
+            d.repo.priorSince(key),
+            questionTs - THREAD_WINDOW_MS
+          )
+          const messages = d.repo.recentThreadMessages(
+            channel,
+            chatId,
+            since,
+            THREAD_FETCH_LIMIT,
+            { untilTs: questionTs }
+          )
+          const botReplies = d.repo.recentBotReplies(
+            channel,
+            chatId,
+            since,
+            questionTs,
+            THREAD_OTHER_LINES
+          )
+          promptBody = formatThreadContext(
+            assembleThread({
+              messages,
+              botReplies,
+              userId,
+              omitUserAfterTs: cursor,
+            }),
+            text
+          )
+        } catch (err) {
+          emitErrorSafely({
+            scope: "proactive.context",
+            err,
+            channel,
+            chatId,
+            userVisible: false,
+          })
+          promptBody = text
+        }
+        // 门1:可答性。有线程时把指代交给判官，否则「还是这样」会被当成闲聊。
+        const judged = promptBody.includes(CURRENT_MESSAGE_HEADER)
+          ? promptBody
+          : text
         let verdict: AnswerabilityResult | boolean
         try {
-          verdict = await d.classify(text)
+          verdict = await d.classify(judged)
         } catch (err) {
           // A classifier outage is operationally actionable even though this
           // candidate remains retryable and must not advance the cursor.
@@ -282,7 +332,7 @@ async function scanOnce(d: Resolved): Promise<void> {
         let result
         try {
           result = await d.agent.run(
-            `${PROACTIVE_SUFFIX}\n\n${text}`,
+            `${PROACTIVE_SUFFIX}\n\n${promptBody}`,
             undefined,
             { sessionKey: key, channel, chatId, userId }
           )
