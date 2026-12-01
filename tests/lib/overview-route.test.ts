@@ -56,7 +56,7 @@ beforeEach(() => {
     pending: 3,
     approved: 0,
     rejected: 0,
-    promoted: 0,
+    history: 0,
   })
   countHumanSessions.mockReset().mockReturnValue(0)
   statusCounts.mockReset().mockReturnValue({

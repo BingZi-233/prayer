@@ -18,7 +18,7 @@ export interface Entry {
   ts: number | null
   question: string | null
   answer: string | null
-  status?: "pending" | "approved" | "rejected" | "promoted"
+  status?: "pending" | "approved" | "rejected"
   // 升格评审账本(GET /api/reflection 的条目摘要已带;null = 未评审)
   reviewState?: "accepted" | "declined" | "failed" | "legacy" | null
   reviewAttempts?: number
@@ -30,13 +30,12 @@ export interface EntryDetail {
   content: string
   question: string | null
   answer: string | null
-  status: "pending" | "approved" | "rejected" | "promoted"
+  status: "pending" | "approved" | "rejected"
   reviewState?: "accepted" | "declined" | "failed" | "legacy" | null
   reviewAttempts?: number
   reviewNote?: string | null
 }
-export type EntryStatus =
-  "pending" | "approved" | "rejected" | "promoted" | "history"
+export type EntryStatus = "pending" | "approved" | "rejected" | "history"
 
 interface Pagination {
   page: number

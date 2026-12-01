@@ -30,7 +30,6 @@ const STATUS_FILTERS: { label: string; value: EntryStatus | null }[] = [
   { label: "待审", value: "pending" },
   { label: "已入库", value: "approved" },
   { label: "已驳回", value: "rejected" },
-  { label: "已升格", value: "promoted" },
   { label: "历史", value: "history" },
 ]
 

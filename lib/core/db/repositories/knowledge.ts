@@ -164,10 +164,10 @@ export class KnowledgeRepository {
     return info.changes
   }
 
-  // 向量近邻检索。待审/驳回/已升格的反思不参与命中:
+  // 向量近邻检索。待审/驳回的反思不参与命中:
   // - pending:反思默认待审,人工审核前不得进检索
   // - rejected:人工纠错须立刻从检索消失
-  // - promoted:知识已固化到正式文档(retrieval/**),避免与正式 chunk 重复占 top-k
+  // 升格即物理删除反思 chunk,正式文档走 retrieval/** 索引。
   // 无 meta / 非反思文档一律视为可检索。
   // includePending 仅供反思入库去重与反思上下文使用,让反思看见自己积压的待审条目。
   private readonly searchWithPendingSql = kbSearchSql({ includePending: true })
