@@ -3,8 +3,11 @@ import { runModelTask } from "../../model/model-task"
 import { pickObjectFieldDual } from "../../model/json-output"
 import { sanitizeForModel } from "../../model/sanitize-input"
 import { isKbRelPath } from "../kb-path"
-import { DEFAULT_KB_CHUNK_MAX_CHARS } from "./compact-chunks"
+import { DEFAULT_KB_CHUNK_MAX_CHARS } from "./kb-chunker"
 import { formatDate } from "./promote-manifest"
+import { unitShapeIssue } from "./promote-gates"
+
+export { MAX_MERGE_CHUNKS, unitShapeIssue } from "./promote-gates"
 
 /**
  * 升格只允许落在这批既有 retrieval 域目录下,与 docs/kb/retrieval/* 一一对应。
@@ -21,13 +24,6 @@ export const RETRIEVAL_DOMAINS = [
   "legal",
   "token",
 ] as const
-
-/**
- * 合并上限。目标文档超过这个段数就不再作为候选:合并会让整份文档重新分块、
- * 重新 embed,大文档(如 legal/terms.md)每次升格都全量重算,代价随文档增长。
- * 与 500 字分块配合,40 段约 2 万字。
- */
-export const MAX_MERGE_CHUNKS = 40
 
 /** slug 只允许小写英文、数字与连字符,3-40 字符:直接决定文件名。 */
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,39}$/
@@ -211,17 +207,6 @@ export function validateUnit(
       return { ok: false, reason: `成文字段为空:${key}` }
   }
   return { ok: true }
-}
-
-/**
- * 单元形状检查:含空行会切出孤立标题块;超长会被 500 字规则硬切在句子中间。
- * 两种情况都拒绝,让该条留到下轮重试,而不是写一份切坏的知识。
- */
-export function unitShapeIssue(content: string): string | null {
-  if (/\n\s*\n/.test(content)) return "单元含空行"
-  if (content.length > DEFAULT_KB_CHUNK_MAX_CHARS)
-    return `单元超长(${content.length} > ${DEFAULT_KB_CHUNK_MAX_CHARS})`
-  return null
 }
 
 export const COMPOSE_OUTPUT_SCHEMA = {
