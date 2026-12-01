@@ -151,4 +151,18 @@ describe("群聊线程", () => {
       [...kept.map((t) => t.at)].sort((a, b) => a - b)
     )
   })
+
+  it("线程行：剔敏感词、超长以 … 截断、多行续行两空格缩进", () => {
+    const kept = selectThreadTurns([
+      { at: 1, speaker: "user", text: "更换分组得翻墙是不是" },
+      { at: 2, speaker: "other", text: "啊".repeat(400) },
+      { at: 3, speaker: "admin", text: "第一行\n\n第二行" },
+    ])
+    expect(kept[0].text).toBe("更换分组得[网络]是不是")
+    expect(kept[1].text).toHaveLength(280)
+    expect(kept[1].text.endsWith("…")).toBe(true)
+    expect(formatThreadContext(kept, "当前")).toContain(
+      "- 群管: 第一行\n  第二行"
+    )
+  })
 })
