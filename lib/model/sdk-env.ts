@@ -1,3 +1,6 @@
+import { resolve } from "node:path"
+import { canonicalDbPath } from "../core/db/path"
+
 // 交给 SDK spawn 的 CLI 子进程环境:剥掉继承自父进程的 ANTHROPIC_*,让
 // CLAUDE_CONFIG_DIR 指定目录里 settings.json 的 env 块接管(auth token / base_url / 默认模型)。
 // 原因:真实进程环境变量优先级 > settings.json 的 env 块;若不剥,启动 runtime 的
@@ -12,4 +15,18 @@ export function sdkEnv(
     out[k] = v
   }
   return out
+}
+
+/**
+ * MCP / CLI 子进程需要的路径 env。纯函数,不写 process.env。
+ * runtime.start 赋给全局;introspect 只放进本次 query 的局部 env。
+ */
+export function mcpChildEnv(cfg: { claudeConfigDir: string; dbPath: string }): {
+  CLAUDE_CONFIG_DIR: string
+  DB_PATH: string
+} {
+  return {
+    CLAUDE_CONFIG_DIR: resolve(cfg.claudeConfigDir),
+    DB_PATH: canonicalDbPath(cfg.dbPath),
+  }
 }
