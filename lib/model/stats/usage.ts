@@ -33,7 +33,7 @@ export interface UsageStat extends UsageDelta {
   count: number // 累计调用次数
 }
 
-export type UsageSnapshot = Record<string, UsageStat>
+type UsageSnapshot = Record<string, UsageStat>
 
 const EMPTY: UsageStat = {
   count: 0,

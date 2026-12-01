@@ -86,8 +86,6 @@ export class QqChannel implements Channel {
   }
 }
 
-export { OneBotClient } from "./client"
-
 /**
  * 把 OneBotStats 拼成人可读的 detail 串,供状态页展示链路是否新鲜。
  * 两段都缺省时返回 undefined,由调用方回落到既有 detail。

@@ -203,11 +203,22 @@ describe("Repo tickets", () => {
 })
 
 describe("Repo group_messages buffer", () => {
-  it("落库后能按窗口升序取回,并按 limit 截最近", () => {
+  it("落库后能按群取回,含 senderRole", () => {
     repo.bufferGroupMessage("qq", "100", "200", "member", "问题一")
     repo.bufferGroupMessage("qq", "100", "201", "admin", "回答一")
     repo.bufferGroupMessage("qq", "999", "300", "member", "别的群") // 不同群
-    const win = repo.groupMessageWindow("qq", "100", 0, 10)
+    const win = db
+      .prepare(
+        `SELECT user_id AS userId, sender_role AS senderRole, text
+         FROM group_messages
+         WHERE channel = ? AND group_id = ?
+         ORDER BY created_at ASC, id ASC`
+      )
+      .all("qq", "100") as {
+      userId: string
+      senderRole: string | null
+      text: string
+    }[]
     expect(win.map((m) => m.text)).toEqual(["问题一", "回答一"])
     expect(win[1].senderRole).toBe("admin")
     expect(win[1].userId).toBe("201")
@@ -263,7 +274,15 @@ describe("Repo group_messages buffer", () => {
     repo.bufferGroupMessage("qq", "100", "200", "member", "新")
     repo.pruneGroupMessages(now - 5000)
     expect(
-      repo.groupMessageWindow("qq", "100", 0, 10).map((m) => m.text)
+      (
+        db
+          .prepare(
+            `SELECT text FROM group_messages
+             WHERE channel = ? AND group_id = ?
+             ORDER BY created_at ASC, id ASC`
+          )
+          .all("qq", "100") as { text: string }[]
+      ).map((m) => m.text)
     ).toEqual(["新"])
   })
 

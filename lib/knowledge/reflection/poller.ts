@@ -123,7 +123,7 @@ const REFLECT_SYSTEM = `你是客服知识运营助手。输入包含一个沉�
 const PRE_CONTEXT = 10 // band 前作为问题上下文的消息条数
 export const DEFAULT_DUP_TOP_K = 5
 export const DEFAULT_DUP_MAX_DISTANCE = 0.45
-export const DEFAULT_KB_CONTEXT_K = 6
+const DEFAULT_KB_CONTEXT_K = 6
 
 // ── 数据保留窗口(消费方口径,见 scanOnce 尾部注释)──
 /** resolution_events:看板只按「今日 0 点起」计数,90 天余量足够 */
@@ -207,7 +207,7 @@ export function textNearlySame(a: string, b: string): boolean {
 }
 
 /** 向量近邻内是否与 FAQ 文本相关(防 embedding 误伤) */
-export function lexicalRelated(a: string, b: string): boolean {
+function lexicalRelated(a: string, b: string): boolean {
   if (textNearlySame(a, b)) return true
   return bigramJaccard(a, b) >= 0.35
 }

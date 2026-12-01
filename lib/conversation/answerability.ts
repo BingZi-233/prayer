@@ -12,9 +12,8 @@ import { resolveBrand, type BrandInput } from "../core/brand"
 
 // 主动兜底的可答性判官:判定一条群消息是否为「值得客服主动补位回答的品牌产品咨询」。
 // 与 intent.ts 相反,fail-CLOSED:出错/无法解析 → error(由轮询保留游标以便重试)。
-export type AnswerabilityDecision = "answerable" | "not_answerable" | "error"
-export type AnswerabilityReason =
-  "timeout" | "invalid_output" | "classifier_error"
+type AnswerabilityDecision = "answerable" | "not_answerable" | "error"
+type AnswerabilityReason = "timeout" | "invalid_output" | "classifier_error"
 export interface AnswerabilityResult {
   decision: AnswerabilityDecision
   reason?: AnswerabilityReason
@@ -24,7 +23,7 @@ export type AnswerabilityClassifier = (
 ) => Promise<AnswerabilityResult>
 
 /** 判官 LLM 硬超时:短判定任务,超时返回可重试 error,防 relay 挂起拖死兜底循环 */
-export const DEFAULT_ANSWERABILITY_TIMEOUT_MS = 30_000
+const DEFAULT_ANSWERABILITY_TIMEOUT_MS = 30_000
 
 export function buildAnswerabilitySystem(brandInput?: BrandInput): string {
   const brand = resolveBrand(brandInput)

@@ -14,12 +14,7 @@ import { AdminAuditRepository } from "./repositories/admin-audit.ts"
 
 export { MAX_KB_PREVIEW_CHUNKS } from "./repositories/knowledge.ts"
 
-export type {
-  KbHit,
-  ProactiveQuality,
-  ReflectionStatus,
-  ChatRef,
-} from "./models.ts"
+export type { KbHit } from "./models.ts"
 export { parseReflectionSource } from "./reflection-mappers.ts"
 
 /**
@@ -153,11 +148,6 @@ export class Repo {
     ...args: Parameters<MessagesRepository["hasAdminMessageBetween"]>
   ) {
     return this.messages.hasAdminMessageBetween(...args)
-  }
-  groupMessageWindow(
-    ...args: Parameters<MessagesRepository["groupMessageWindow"]>
-  ) {
-    return this.messages.groupMessageWindow(...args)
   }
   groupReflectionWindow(
     ...args: Parameters<MessagesRepository["groupReflectionWindow"]>

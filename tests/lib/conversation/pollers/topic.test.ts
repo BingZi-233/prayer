@@ -70,7 +70,6 @@ describe("classifyItems 业务对齐(structured 优先 + 文本兜底)", () => {
   })
 })
 
-const embed = async () => new Float32Array([1, 0, 0])
 function seed(
   repo: Repo,
   groupId: number,
@@ -106,7 +105,6 @@ const NOW = 10_000_000
 const opts = (repo: Repo, over: Record<string, unknown> = {}) => ({
   repo,
   enabledChats: [{ channel: "qq" as const, chatId: "100" }],
-  embed,
   now: () => NOW,
   scanMs: 1,
   settleMs: 1000,

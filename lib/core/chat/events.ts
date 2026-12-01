@@ -79,7 +79,7 @@ export interface HandoffResumed {
   by?: "timeout" | "admin" | "ui"
 }
 
-export type ResolutionKind =
+type ResolutionKind =
   | "auto" // 主链路自动答复
   | "ack" // 即时 ACK(不计入解决率分母)
   | "blocked" // 意图拦截

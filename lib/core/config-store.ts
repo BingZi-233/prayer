@@ -1,5 +1,4 @@
 import type { ConfigRepository } from "./db/repositories/config"
-import { getGroupPolicy } from "./chat/enabled-chats"
 import {
   appConfigSchema,
   isConfigRecord,
@@ -84,21 +83,4 @@ export function setConfig(
   const validated = appConfigSchema.parse(next)
   repo.setConfigRow(KEY, JSON.stringify(validated))
   return validated
-}
-
-/** 解析某群是否启用主动补位(群策略覆盖全局；QQ 群号) */
-export function isProactiveEnabledForGroup(
-  cfg: AppConfig,
-  groupId: number
-): boolean {
-  const p = getGroupPolicy(cfg, "qq", String(groupId))
-  if (p?.proactiveEnabled !== undefined) return p.proactiveEnabled
-  return cfg.proactiveEnabled
-}
-
-/** 解析某群静默阈值 */
-export function silenceMsForGroup(cfg: AppConfig, groupId: number): number {
-  const p = getGroupPolicy(cfg, "qq", String(groupId))
-  if (p?.proactiveSilenceMs !== undefined) return p.proactiveSilenceMs
-  return cfg.proactiveSilenceMs
 }

@@ -15,7 +15,7 @@ export interface KbBaseHit extends KbHit {
   doc: string
 }
 
-export type ProactiveQuality = "ok" | "bad" | null
+type ProactiveQuality = "ok" | "bad" | null
 export type ReflectionStatus = "pending" | "approved" | "rejected" | "promoted"
 /** 反思页的展示筛选；history 是已完成评审但不再参与升格的账本条目。 */
 export type ReflectionFilterStatus = ReflectionStatus | "history"

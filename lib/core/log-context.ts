@@ -38,7 +38,7 @@ export function redactSensitive(text: string): string {
 }
 
 /** 运维/投递错误落库上限；避免凭据和异常长响应长期驻留。 */
-export const MAX_DIAGNOSTIC_CHARS = 300
+const MAX_DIAGNOSTIC_CHARS = 300
 
 export function redactDiagnostic(text: string): string {
   return redactSensitive(text).slice(0, MAX_DIAGNOSTIC_CHARS)

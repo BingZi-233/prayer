@@ -8,14 +8,14 @@ export type GroupNameRow = { groupId: number; groupName: string }
 /** role 可选:旧缓存无此字段;新写入含 OneBot role(owner/admin/member),供额外监听 AT 等复用 */
 export type UserNameRow = { userId: number; name: string; role?: string }
 
-export type PersistedGroupsSnap = { rows: GroupNameRow[]; exp: number }
-export type PersistedMembersSnap = {
+type PersistedGroupsSnap = { rows: GroupNameRow[]; exp: number }
+type PersistedMembersSnap = {
   groupId: number
   rows: UserNameRow[]
   exp: number
 }
 
-export type NameCacheSnapshot = {
+type NameCacheSnapshot = {
   groupsSnap: PersistedGroupsSnap | null
   groups: Array<{ groupId: number; name: string; exp: number }>
   users: Array<{ userId: number; name: string; exp: number }>

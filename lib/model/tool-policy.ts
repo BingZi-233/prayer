@@ -3,7 +3,7 @@
  * CLI 会要求模型调用它提交结构化结果;若 canUseTool 一律 deny,强制路径失败,
  * 模型只能吐自由文本(再被多轮拼接/解析搞挂)。
  */
-export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
+const STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
 
 export function isStructuredOutputTool(name: string): boolean {
   return name === STRUCTURED_OUTPUT_TOOL
@@ -68,7 +68,7 @@ export function configuredToolAllowlist(
 
 // 本 Set 保留非 MCP 的显式放行项。WebSearch / WebFetch 禁用:整页正文/检索结果塞进 context 后
 // 永久留在会话里,即便命中缓存按 0.1x 计费,每轮重发的绝对量仍显著。Bash / Read 亦禁用。
-export const TOOL_ALLOWLIST = new Set<string>(["Skill"])
+const TOOL_ALLOWLIST = new Set<string>(["Skill"])
 
 // 权限判定:只允许显式 MCP server/tool 白名单与非 MCP 的 Skill；Bash/Read/Web* 等宿主工具一律拒绝。
 export function isToolAllowed(

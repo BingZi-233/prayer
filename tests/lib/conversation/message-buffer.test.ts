@@ -1,11 +1,28 @@
 import { describe, it, expect, beforeEach } from "vitest"
+import type Database from "better-sqlite3"
 import { openDb } from "@/lib/core/db/index"
 import { Repo } from "@/lib/core/db/repo"
 import { bus } from "@/lib/core/bus"
 import { registerMessageBuffer } from "@/lib/conversation/message-buffer"
 import type { IncomingMessage } from "@/lib/core/chat/events"
 
+let db: Database.Database
 let repo: Repo
+
+function buffered(channel: string, chatId: string) {
+  return db
+    .prepare(
+      `SELECT user_id AS userId, sender_role AS senderRole, text
+       FROM group_messages
+       WHERE channel = ? AND group_id = ?
+       ORDER BY created_at ASC, id ASC`
+    )
+    .all(channel, chatId) as {
+    userId: string
+    senderRole: string | null
+    text: string
+  }[]
+}
 
 function msg(over: Partial<IncomingMessage> = {}): IncomingMessage {
   return {
@@ -21,7 +38,8 @@ function msg(over: Partial<IncomingMessage> = {}): IncomingMessage {
 
 beforeEach(() => {
   bus.removeAllListeners()
-  repo = new Repo(openDb(":memory:", 3))
+  db = openDb(":memory:", 3)
+  repo = new Repo(db)
 })
 
 describe("message-buffer", () => {
@@ -33,7 +51,7 @@ describe("message-buffer", () => {
       enabledChats: [{ channel: "qq" as const, chatId: "100" }],
     })
     bus.emit("message.received", msg({ senderRole: "admin", rawText: "答案" }))
-    const win = repo.groupMessageWindow("qq", "100", 0, 10)
+    const win = buffered("qq", "100")
     expect(win).toHaveLength(1)
     expect(win[0].senderRole).toBe("admin")
     stop()
@@ -49,8 +67,8 @@ describe("message-buffer", () => {
     bus.emit("message.received", msg({ chatId: "999", rawText: "管理群" }))
     bus.emit("message.received", msg({ userId: "1", rawText: "bot 自己" }))
     bus.emit("message.received", msg({ rawText: "   " }))
-    expect(repo.groupMessageWindow("qq", "100", 0, 10)).toHaveLength(0)
-    expect(repo.groupMessageWindow("qq", "999", 0, 10)).toHaveLength(0)
+    expect(buffered("qq", "100")).toHaveLength(0)
+    expect(buffered("qq", "999")).toHaveLength(0)
     stop()
   })
 
@@ -64,7 +82,7 @@ describe("message-buffer", () => {
     })
     bus.emit("message.received", msg({ userId: "555", rawText: "bot" }))
     bus.emit("message.received", msg({ userId: "556", rawText: "用户" }))
-    const win = repo.groupMessageWindow("qq", "100", 0, 10)
+    const win = buffered("qq", "100")
     expect(win).toHaveLength(1)
     expect(win[0].userId).toBe("556")
     stop()
@@ -79,7 +97,7 @@ describe("message-buffer", () => {
     })
     stop()
     bus.emit("message.received", msg({ rawText: "之后" }))
-    expect(repo.groupMessageWindow("qq", "100", 0, 10)).toHaveLength(0)
+    expect(buffered("qq", "100")).toHaveLength(0)
   })
 
   it("非生效群消息不落库", () => {
@@ -90,7 +108,7 @@ describe("message-buffer", () => {
       enabledChats: [{ channel: "qq" as const, chatId: "100" }],
     })
     bus.emit("message.received", msg({ chatId: "888", rawText: "非生效群" }))
-    expect(repo.groupMessageWindow("qq", "888", 0, 10)).toHaveLength(0)
+    expect(buffered("qq", "888")).toHaveLength(0)
     stop()
   })
 
@@ -110,7 +128,7 @@ describe("message-buffer", () => {
         rawText: "tg 消息",
       })
     )
-    const win = repo.groupMessageWindow("tg", "-100123", 0, 10)
+    const win = buffered("tg", "-100123")
     expect(win).toHaveLength(1)
     expect(win[0].text).toBe("tg 消息")
     stop()
@@ -126,7 +144,7 @@ describe("message-buffer", () => {
     for (const rawText of ["重置", "帮助", "人工", "怎么充值"]) {
       bus.emit("message.received", msg({ rawText, messageId: rawText }))
     }
-    const win = repo.groupMessageWindow("qq", "100", 0, 10)
+    const win = buffered("qq", "100")
     expect(win.map((w) => w.text)).toEqual(["怎么充值"])
     stop()
   })

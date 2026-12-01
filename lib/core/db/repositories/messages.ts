@@ -173,23 +173,6 @@ export class MessagesRepository {
     return rows.map(mapGroupMessage).reverse()
   }
 
-  // 某 chat sinceTs 之后最近 limit 条,按时间升序返回
-  groupMessageWindow(
-    channel: string,
-    chatId: string,
-    sinceTs: number,
-    limit: number
-  ): GroupMessage[] {
-    const rows = this.sql
-      .prepare<GroupMessageRow>(
-        `SELECT user_id, sender_role, text, created_at FROM group_messages
-         WHERE channel = ? AND group_id = ? AND created_at > ?
-         ORDER BY created_at DESC LIMIT ?`
-      )
-      .all(channel, chatId, sinceTs, limit)
-    return rows.map(mapGroupMessage).reverse()
-  }
-
   // 反思窗口:cursor 之前最近 preLimit 条(问题上下文) + cursor 之后至 nowTs 的消息
   // (band 与后续确认,升序,上限 postLimit)。band 属 (cursor,nowTs] 的最旧端,ASC LIMIT 必留,不会被后续消息挤出。
   // 客服自己的话（sender_role=bot）不进窗口：既避免学回上一轮的错答，也不占 limit 把真人客服挤出去。

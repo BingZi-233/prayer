@@ -57,7 +57,7 @@ export interface Status {
 }
 
 /** /api/overview 的结果指标(今日 0 点起) */
-export interface OverviewMetrics {
+interface OverviewMetrics {
   since: number
   auto: number
   proactive: number

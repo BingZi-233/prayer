@@ -6,10 +6,6 @@
  * 后续轮直接凭记忆推断。修法是每轮消息进模型前由本模块检索并把候选片段拼进
  * user prompt,避免「历史里查过就不查了」;知识库与业务工具仍必须可被调用 ——
  * 预检索不是最终依据,更不能写成「直接据此作答」,否则模型会跳过实时工具。
- *
- * 写法对齐既有先例 reflection-poller.ts 的 collectKbContext(embed → searchKb →
- * 按 chunk id 去重 → 截断),差别只在去重作用域从「单次调用内」变成「跨轮次的
- * sessionKey」,外加一层 distance 阈值过滤。
  */
 
 import type { KbHit, Repo } from "../core/db/repo"
@@ -26,13 +22,13 @@ export const DEFAULT_KB_PREFETCH_MAX_DISTANCE = 1.0
 /** 单片段截断:灌库 chunk 上限 500 字,留点冗余;调小可压长会话 context 增长 */
 export const DEFAULT_KB_PREFETCH_MAX_CHARS = 600
 /** 检索超时:超时按 fail-open 处理,退回纯 kb_search 工具路径 */
-export const DEFAULT_KB_PREFETCH_TIMEOUT_MS = 5_000
+const DEFAULT_KB_PREFETCH_TIMEOUT_MS = 5_000
 /** 去重记忆存活时长;装配层应传 cfg.resumeTtlMs 与会话续接窗口对齐 */
-export const DEFAULT_MEMO_TTL_MS = 300_000
+const DEFAULT_MEMO_TTL_MS = 300_000
 /** 去重记忆的会话数上限(LRU 淘汰) */
-export const DEFAULT_MEMO_MAX_SESSIONS = 500
+const DEFAULT_MEMO_MAX_SESSIONS = 500
 /** 单会话记住的 chunk id 上限;超了整体清空(宁可多注入一次,不可该注入时不注入) */
-export const DEFAULT_MEMO_MAX_IDS = 200
+const DEFAULT_MEMO_MAX_IDS = 200
 /** 短于此长度不检索(与 collectKbContext 的 >=4 门槛一致) */
 const PROBE_MIN_CHARS = 4
 /** 单次调用最多清扫的过期会话数,摊还成本 */

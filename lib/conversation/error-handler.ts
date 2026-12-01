@@ -17,7 +17,7 @@ export interface ErrorHandlerDeps {
   supportUrl?: string
 }
 
-export function defaultFallbackText(supportUrl?: string): string {
+function defaultFallbackText(supportUrl?: string): string {
   const link = supportUrl ? ` 也可访问 ${supportUrl} 查看官网说明。` : ""
   return `系统繁忙。请稍后重试；需要人工请 @我 后发送「人工」。${link}`.trim()
 }

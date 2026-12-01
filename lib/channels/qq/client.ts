@@ -22,13 +22,13 @@ type InboundFrame = RawGroupMessageEvent & {
 }
 
 /** 主动 ping 间隔 */
-export const PING_INTERVAL_MS = 30_000
+const PING_INTERVAL_MS = 30_000
 /** 未观察到 NapCat heartbeat 时的兜底 deadline（约 2.5 个 ping 周期） */
-export const DEFAULT_LIVENESS_MS = 75_000
+const DEFAULT_LIVENESS_MS = 75_000
 /** retune 下限，防止 heartbeat interval 过小导致抖动 */
-export const MIN_LIVENESS_MS = 15_000
+const MIN_LIVENESS_MS = 15_000
 /** 容忍连丢 2 个心跳 */
-export const HEARTBEAT_FACTOR = 3
+const HEARTBEAT_FACTOR = 3
 
 /** 保活时间参数；仅单测覆盖，生产走常量 */
 export interface OneBotKeepaliveOpts {

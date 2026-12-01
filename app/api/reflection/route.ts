@@ -297,8 +297,6 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       })
     }
 
-    // promote: 成文 → 写文件 + 向量入库 + status=promoted
-    // 必须与定时升格走同一条路径,否则手动升格会产出不合规的旧格式文档。
     const { repo: r } = getAppContext()
     return withAdminJob(req, r, `reflection.entry_promote:${id}`, () =>
       withAdminMutationAudit(

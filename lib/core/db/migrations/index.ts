@@ -12,11 +12,7 @@ export function migrateDatabase(
 
 export { CURRENT_SCHEMA_VERSION, MIGRATIONS } from "./registry.ts"
 export { readUserVersion, runMigrationPlan } from "./runner.ts"
-export type { MigrationContext, MigrationStep } from "./runner.ts"
 export {
-  ensurePerfIndexes,
   ensureQuestionTopicUnique,
-  ensureSeenMessagesCreatedIndex,
   migrateLegacySessionKeys,
-  ensureHotReadIndexes,
 } from "./schema.ts"

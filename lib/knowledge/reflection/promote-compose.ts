@@ -372,7 +372,7 @@ export interface ComposePromotionDeps {
   exists: (rel: string) => boolean
 }
 
-export interface ComposedPromotion {
+interface ComposedPromotion {
   doc: string
   kind: "merge" | "new"
   /** 完整单元文本(标题行紧跟正文) */

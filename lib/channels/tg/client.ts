@@ -27,14 +27,14 @@ const TG_MAX_TEXT = 4096
 const DEFAULT_POLL_TIMEOUT_SEC = 30
 
 /** long poll 硬超时 = 服务端 timeout + 该余量；服务端正常会在 timeout 内回空数组 */
-export const POLL_DEADLINE_MARGIN_MS = 15_000
+const POLL_DEADLINE_MARGIN_MS = 15_000
 /** getMe 身份校验硬超时 */
-export const IDENTITY_DEADLINE_MS = 20_000
+const IDENTITY_DEADLINE_MS = 20_000
 
 /** 非 poll 的 Bot API 调用(getChatAdministrators/getFile/sendMessage/getChat)硬超时:
  * poll 路径有 pollDeadlineMs,这些裸调用此前没有 —— grammY 默认 fetch 无超时,
  * API 挂起会卡死 handleUpdate 热路径(getRole 在每条 TG 消息上)与出站发送 */
-export const API_DEADLINE_MS = 20_000
+const API_DEADLINE_MS = 20_000
 
 /** 可注入的 TG API 面，便于单测 mock */
 export interface TelegramBotApi {
@@ -576,7 +576,7 @@ function createGrammyApi(token: string): TelegramBotApi {
 }
 
 /** 从 Update.message.chat 提取 title 写入 NameCache(可单测) */
-export function cacheTelegramChatTitle(
+function cacheTelegramChatTitle(
   chatId: string,
   chat: { title?: string } | undefined | null
 ): void {

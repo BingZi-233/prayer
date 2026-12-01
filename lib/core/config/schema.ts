@@ -41,7 +41,7 @@ const optionalScanMs = z.preprocess(
 )
 const count = safeInteger(1)
 
-export const chatRefSchema = z.object({
+const chatRefSchema = z.object({
   channel: z.enum(CHANNEL_IDS),
   chatId: z.string().trim().min(1),
 })
