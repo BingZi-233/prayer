@@ -10,7 +10,7 @@ import {
   isKbRelPath,
   safeKbAbs,
 } from "@/lib/knowledge/kb-path"
-import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
+import { readJsonSchema } from "@/lib/core/http-security"
 import { withKbMutationLock } from "@/lib/knowledge/mutation-lock"
 import { getAppContext } from "@/lib/core/app-context"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
@@ -45,12 +45,8 @@ const createSchema = z.object({
 
 // 新建文档:自动建父目录;已存在则 409
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const body = await readJsonBody(req)
-  if (body === REQUEST_BODY_TOO_LARGE)
-    return NextResponse.json(fail("请求体过大"), { status: 413 })
-  const parsed = createSchema.safeParse(body)
-  if (!parsed.success)
-    return NextResponse.json(fail("参数非法"), { status: 400 })
+  const parsed = await readJsonSchema(req, createSchema)
+  if (!parsed.ok) return parsed.response
   if (
     parsed.data.content !== undefined &&
     Buffer.byteLength(parsed.data.content, "utf8") > MAX_KB_FILE_BYTES

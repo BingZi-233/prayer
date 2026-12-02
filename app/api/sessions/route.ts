@@ -3,7 +3,7 @@ import { z } from "zod"
 import { getAppContext } from "@/lib/core/app-context"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import { bus } from "@/lib/core/bus"
-import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
+import { readJsonSchema } from "@/lib/core/http-security"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
 
 function sessionContext() {
@@ -35,12 +35,8 @@ const actionSchema = z.discriminatedUnion("action", [
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const body = await readJsonBody(req)
-    if (body === REQUEST_BODY_TOO_LARGE)
-      return NextResponse.json(fail("请求体过大"), { status: 413 })
-    const parsed = actionSchema.safeParse(body)
-    if (!parsed.success)
-      return NextResponse.json(fail("参数非法"), { status: 400 })
+    const parsed = await readJsonSchema(req, actionSchema)
+    if (!parsed.ok) return parsed.response
     const { repo } = sessionContext()
     const action = {
       reset_all: "sessions.reset_all",

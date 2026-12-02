@@ -1,3 +1,6 @@
+import { NextResponse } from "next/server"
+import { fail } from "./api"
+
 /** Shared request-boundary guards for the admin HTTP surface. */
 
 /** Keep JSON/admin mutations bounded before a parser or schema sees them. */
@@ -142,6 +145,31 @@ export function emptyBodyFailure(
   return result === REQUEST_BODY_TOO_LARGE
     ? { status: 413, message: "请求体过大" }
     : { status: 400, message: "该接口不接受请求体" }
+}
+
+/** 有 JSON 体的路由：有界读取 + schema 校验，失败时给出与原先逐字相同的 413/400。 */
+export async function readJsonSchema<T>(
+  request: Request,
+  schema: {
+    safeParse: (
+      data: unknown
+    ) => { success: true; data: T } | { success: false }
+  },
+  invalidMessage = "参数非法"
+): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
+  const body = await readJsonBody(request)
+  if (body === REQUEST_BODY_TOO_LARGE)
+    return {
+      ok: false,
+      response: NextResponse.json(fail("请求体过大"), { status: 413 }),
+    }
+  const parsed = schema.safeParse(body)
+  if (!parsed.success)
+    return {
+      ok: false,
+      response: NextResponse.json(fail(invalidMessage), { status: 400 }),
+    }
+  return { ok: true, data: parsed.data }
 }
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])

@@ -16,8 +16,7 @@ import { getAppContext } from "@/lib/core/app-context"
 import {
   emptyBodyFailure,
   readEmptyBody,
-  readJsonBody,
-  REQUEST_BODY_TOO_LARGE,
+  readJsonSchema,
 } from "@/lib/core/http-security"
 import { withKbMutationLock } from "@/lib/knowledge/mutation-lock"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
@@ -77,12 +76,8 @@ export async function PUT(
 ): Promise<NextResponse> {
   try {
     const { file } = await ctx.params
-    const body = await readJsonBody(req)
-    if (body === REQUEST_BODY_TOO_LARGE)
-      return NextResponse.json(fail("请求体过大"), { status: 413 })
-    const parsed = bodySchema.safeParse(body)
-    if (!parsed.success)
-      return NextResponse.json(fail("参数非法"), { status: 400 })
+    const parsed = await readJsonSchema(req, bodySchema)
+    if (!parsed.ok) return parsed.response
     if (Buffer.byteLength(parsed.data.content, "utf8") > MAX_KB_FILE_BYTES)
       return NextResponse.json(fail("文件过大"), { status: 413 })
     return withKbMutationLock(async () => {
@@ -130,12 +125,8 @@ export async function PATCH(
 ): Promise<NextResponse> {
   try {
     const { file } = await ctx.params
-    const body = await readJsonBody(req)
-    if (body === REQUEST_BODY_TOO_LARGE)
-      return NextResponse.json(fail("请求体过大"), { status: 413 })
-    const parsed = renameSchema.safeParse(body)
-    if (!parsed.success)
-      return NextResponse.json(fail("参数非法"), { status: 400 })
+    const parsed = await readJsonSchema(req, renameSchema)
+    if (!parsed.ok) return parsed.response
     return withKbMutationLock(async () => {
       try {
         const r = resolveRel(file)

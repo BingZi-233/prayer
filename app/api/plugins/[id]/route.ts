@@ -19,8 +19,7 @@ import { ok, fail, safeApiError } from "@/lib/core/api"
 import {
   emptyBodyFailure,
   readEmptyBody,
-  readJsonBody,
-  REQUEST_BODY_TOO_LARGE,
+  readJsonSchema,
 } from "@/lib/core/http-security"
 import { redactSensitive } from "@/lib/core/log-context"
 import { logger } from "@/lib/core/logger"
@@ -100,12 +99,8 @@ export async function PATCH(
   ctx: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id } = await ctx.params
-  const body = await readJsonBody(req)
-  if (body === REQUEST_BODY_TOO_LARGE)
-    return NextResponse.json(fail("请求体过大"), { status: 413 })
-  const parsed = patchSchema.safeParse(body)
-  if (!parsed.success)
-    return NextResponse.json(fail("参数非法"), { status: 400 })
+  const parsed = await readJsonSchema(req, patchSchema)
+  if (!parsed.ok) return parsed.response
   if (!isValidPluginRef(id))
     return NextResponse.json(fail("插件引用非法"), { status: 400 })
   let auditRepo: ReturnType<typeof getAppContext>["repo"]

@@ -9,7 +9,7 @@ import {
   serializeRuntimeMutation,
 } from "@/lib/runtime"
 import { ok, fail, maskConfig, safeApiError } from "@/lib/core/api"
-import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
+import { readJsonSchema } from "@/lib/core/http-security"
 import { logger } from "@/lib/core/logger"
 import { canonicalDbPath } from "@/lib/core/db/shared"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
@@ -24,12 +24,8 @@ export async function GET(): Promise<NextResponse> {
 }
 
 export async function PUT(req: NextRequest): Promise<NextResponse> {
-  const body = await readJsonBody(req)
-  if (body === REQUEST_BODY_TOO_LARGE)
-    return NextResponse.json(fail("请求体过大"), { status: 413 })
-  const parsed = configPatchSchema.safeParse(body)
-  if (!parsed.success)
-    return NextResponse.json(fail("参数非法"), { status: 400 })
+  const parsed = await readJsonSchema(req, configPatchSchema)
+  if (!parsed.ok) return parsed.response
 
   let auditApp: ReturnType<typeof getAppContext>
   try {
