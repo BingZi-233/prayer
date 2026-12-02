@@ -3,15 +3,19 @@
 import {
   LIVE_PATH,
   parseLiveMessage,
+  type LiveMessage,
   type LiveTopic,
 } from "@/lib/core/live/topics"
 
 /**
  * 每个标签页一条共享的 /api/live 连接(模块单例,按订阅引用计数)。
- * 服务端只推「主题失效」,订阅方收到后自己重取 HTTP API。
- * 每次(重)连成功都通知全部订阅方:断线期间错过的变更靠这次补齐。
+ * status/logs 推数据,其余主题推失效;订阅方自己消化。
+ * 每次(重)连成功都通知全部订阅方:断线期间错过的变更靠这次补齐
+ * (status 等服务端快照,logs 与其它主题 HTTP 重取)。
  */
-type Listener = () => void
+export type LiveSocketEvent = { type: "reconnect" } | LiveMessage
+
+type Listener = (event: LiveSocketEvent) => void
 
 interface Subscription {
   topics: ReadonlySet<LiveTopic>
@@ -37,11 +41,19 @@ function setConnected(value: boolean): void {
   for (const listener of [...connectionListeners]) listener()
 }
 
-function dispatch(topics: readonly LiveTopic[] | null): void {
+function matches(sub: Subscription, event: LiveSocketEvent): boolean {
+  if (event.type === "reconnect") return true
+  if (event.type === "invalidate") {
+    return event.topics.some((topic) => sub.topics.has(topic))
+  }
+  return sub.topics.has(event.topic)
+}
+
+function dispatch(event: LiveSocketEvent): void {
   for (const sub of [...subscriptions]) {
-    if (topics && !topics.some((topic) => sub.topics.has(topic))) continue
+    if (!matches(sub, event)) continue
     try {
-      sub.listener()
+      sub.listener(event)
     } catch {
       // 单个订阅方出错不影响其它订阅方。
     }
@@ -75,11 +87,13 @@ function connect(): void {
   ws.onopen = () => {
     retryMs = RECONNECT_MIN_MS
     setConnected(true)
-    dispatch(null)
+    dispatch({ type: "reconnect" })
   }
   ws.onmessage = (event) => {
     const message = parseLiveMessage(event.data)
-    if (message && message.topics.length > 0) dispatch(message.topics)
+    if (!message) return
+    if (message.type === "invalidate" && message.topics.length === 0) return
+    dispatch(message)
   }
   ws.onclose = () => {
     if (socket !== ws) return
@@ -103,7 +117,7 @@ function disconnect(): void {
   setConnected(false)
 }
 
-/** 订阅主题失效;返回取消函数。连接(重)建立时也会回调一次。 */
+/** 订阅主题;返回取消函数。连接(重)建立时也会回调一次 reconnect。 */
 export function subscribeLive(
   topics: readonly LiveTopic[],
   listener: Listener

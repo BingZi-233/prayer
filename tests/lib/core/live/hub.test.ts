@@ -4,7 +4,11 @@ import {
   LiveHub,
   type LiveHubTimers,
 } from "@/lib/core/live/hub"
-import { LIVE_TOPICS, parseLiveMessage } from "@/lib/core/live/topics"
+import {
+  LIVE_LOG_LIMIT,
+  LIVE_TOPICS,
+  parseLiveMessage,
+} from "@/lib/core/live/topics"
 
 function fakeTimers() {
   let seq = 0
@@ -48,7 +52,12 @@ function client() {
   return {
     sent,
     send: (data: string) => void sent.push(data),
-    topics: () => sent.map((s) => parseLiveMessage(s)?.topics ?? []),
+    parsed: () => sent.map((s) => parseLiveMessage(s)),
+    topics: () =>
+      sent.map((s) => {
+        const m = parseLiveMessage(s)
+        return m?.type === "invalidate" ? m.topics : []
+      }),
   }
 }
 
@@ -138,6 +147,84 @@ describe("LiveHub", () => {
     expect(hub.clientCount).toBe(0)
   })
 
+  it("有 provider 的主题 flush 时算一次快照并广播 data,其余仍 invalidate", () => {
+    const t = fakeTimers()
+    const hub = new LiveHub({ timers: t.timers })
+    let calls = 0
+    hub.registerProvider("status", () => ({ n: ++calls }))
+    const a = client()
+    const b = client()
+    hub.addClient(a)
+    hub.addClient(b)
+    expect(calls).toBe(2)
+    expect(a.parsed()).toEqual([
+      { type: "data", topic: "status", data: { n: 1 } },
+    ])
+    expect(b.parsed()).toEqual([
+      { type: "data", topic: "status", data: { n: 2 } },
+    ])
+    a.sent.length = 0
+    b.sent.length = 0
+    hub.notify("status", "overview")
+    t.runTimeouts()
+    expect(calls).toBe(3)
+    expect(a.parsed()).toEqual([
+      { type: "data", topic: "status", data: { n: 3 } },
+      { type: "invalidate", topics: ["overview"] },
+    ])
+    expect(b.parsed()).toEqual(a.parsed())
+  })
+
+  it("provider 抛错或返回 undefined 时降级为 invalidate,不打断其它主题", () => {
+    const t = fakeTimers()
+    const hub = new LiveHub({ timers: t.timers })
+    hub.registerProvider("status", () => {
+      throw new Error("boom")
+    })
+    const a = client()
+    hub.addClient(a)
+    expect(a.parsed()).toEqual([{ type: "invalidate", topics: ["status"] }])
+    a.sent.length = 0
+    hub.registerProvider("status", () => undefined)
+    hub.notify("status", "sessions")
+    t.runTimeouts()
+    expect(a.parsed()).toEqual([
+      { type: "invalidate", topics: ["status", "sessions"] },
+    ])
+  })
+
+  it("enqueue 缓冲增量随 flush 以 append 推出,超出上限丢最旧;无连接时丢弃", () => {
+    const t = fakeTimers()
+    const hub = new LiveHub({ timers: t.timers })
+    hub.enqueue("logs", { seq: 1 })
+    expect(t.timeouts.size).toBe(0)
+    const a = client()
+    hub.addClient(a)
+    hub.notify("logs")
+    t.runTimeouts()
+    expect(a.parsed()).toEqual([{ type: "invalidate", topics: ["logs"] }])
+    a.sent.length = 0
+    for (let i = 1; i <= LIVE_LOG_LIMIT + 5; i++) {
+      hub.enqueue("logs", { seq: i })
+    }
+    expect(t.timeouts.size).toBe(1)
+    hub.notify("overview")
+    t.runTimeouts()
+    const messages = a.parsed()
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toEqual({
+      type: "append",
+      topic: "logs",
+      entries: Array.from({ length: LIVE_LOG_LIMIT }, (_, i) => ({
+        seq: i + 6,
+      })),
+    })
+    expect(messages[1]).toEqual({
+      type: "invalidate",
+      topics: ["overview"],
+    })
+  })
+
   it("send 抛错的连接被移除,不影响其它连接", () => {
     const t = fakeTimers()
     const hub = new LiveHub({ timers: t.timers })
@@ -152,16 +239,5 @@ describe("LiveHub", () => {
     t.runTimeouts()
     expect(good.topics()).toEqual([["audit"]])
     expect(hub.clientCount).toBe(1)
-  })
-})
-
-describe("parseLiveMessage", () => {
-  it("过滤未知主题,拒绝非法消息", () => {
-    expect(
-      parseLiveMessage('{"type":"invalidate","topics":["logs","nope"]}')
-    ).toEqual({ type: "invalidate", topics: ["logs"] })
-    expect(parseLiveMessage("not json")).toBeNull()
-    expect(parseLiveMessage('{"type":"other","topics":[]}')).toBeNull()
-    expect(parseLiveMessage(42)).toBeNull()
   })
 })

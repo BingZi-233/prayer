@@ -9,8 +9,9 @@ afterEach(() => {
 })
 
 describe("bindLiveSources", () => {
-  it("bus 事件按映射通知,日志写入通知 logs;重复绑定不重复订阅", () => {
+  it("bus 事件按映射通知,日志写入 enqueue 脱敏条目;重复绑定不重复订阅", () => {
     const notify = vi.spyOn(liveHub, "notify").mockImplementation(() => {})
+    const enqueue = vi.spyOn(liveHub, "enqueue").mockImplementation(() => {})
     bindLiveSources()
     bindLiveSources()
 
@@ -21,6 +22,18 @@ describe("bindLiveSources", () => {
 
     notify.mockClear()
     logger.info("hello")
-    expect(notify).toHaveBeenCalledWith("logs")
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(enqueue).toHaveBeenCalledWith(
+      "logs",
+      expect.objectContaining({ msg: "hello", seq: expect.any(Number) })
+    )
+    expect(notify).not.toHaveBeenCalled()
+
+    enqueue.mockClear()
+    logger.error("dup", { raw: "dup" })
+    expect(enqueue.mock.calls[0]?.[1]).toMatchObject({ msg: "dup" })
+    expect(
+      (enqueue.mock.calls[0]?.[1] as { raw?: string } | undefined)?.raw
+    ).toBeUndefined()
   })
 })

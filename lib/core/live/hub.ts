@@ -1,11 +1,11 @@
-import {
-  LIVE_TOPICS,
-  type LiveInvalidateMessage,
-  type LiveTopic,
-} from "./topics.ts"
+import { LIVE_LOG_LIMIT, LIVE_TOPICS, type LiveTopic } from "./topics.ts"
 
 /**
- * 实时刷新中枢:收集各写入点的主题失效,~300ms 合并后广播给已连接的后台页面。
+ * 实时刷新中枢:收集各写入点的主题变更,~300ms 合并后广播给已连接的后台页面。
+ *
+ * 有 snapshot provider 的主题(status)在 flush 时算一次快照并推 `data`;
+ * 有增量缓冲的主题(logs)随 flush 推 `append`;其余仍推 `invalidate`。
+ * provider 由 Next 侧注册(hub 不能 import runtime/logger)。
  *
  * globalThis 单例(同 bus/logger):server.ts 由 Node 原生加载本文件,
  * Next 打包后的服务端代码另有一份模块实例,两边经 globalThis 拿到同一个 hub。
@@ -53,9 +53,23 @@ const defaultTimers: LiveHubTimers = {
   clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 }
 
+function encodeInvalidate(topics: LiveTopic[]): string {
+  return JSON.stringify({ type: "invalidate", topics })
+}
+
+function encodeData(topic: LiveTopic, data: unknown): string {
+  return JSON.stringify({ type: "data", topic, data })
+}
+
+function encodeAppend(topic: LiveTopic, entries: unknown[]): string {
+  return JSON.stringify({ type: "append", topic, entries })
+}
+
 export class LiveHub {
   private readonly clients = new Set<LiveClient>()
   private readonly pending = new Set<LiveTopic>()
+  private readonly providers = new Map<LiveTopic, () => unknown>()
+  private readonly appends = new Map<LiveTopic, unknown[]>()
   private flushHandle: unknown = null
   private fallbackHandle: unknown = null
   private readonly timers: LiveHubTimers
@@ -85,7 +99,27 @@ export class LiveHub {
     return this.clients.size
   }
 
-  /** 标记主题失效;无连接时直接丢弃(重连会全量补拉)。合并 + 节流后广播。 */
+  /** 注册快照 provider。flush 与新连接会调用;抛错降级为对该主题发 invalidate。 */
+  registerProvider(topic: LiveTopic, provider: () => unknown): void {
+    this.providers.set(topic, provider)
+  }
+
+  /**
+   * 缓冲一条增量(logs)。无连接时直接丢弃(重连会 HTTP 整份补拉)。
+   * 上限 LIVE_LOG_LIMIT,超出丢最旧。随后按 notify 同一套合并/节流推出。
+   */
+  enqueue(topic: LiveTopic, entry: unknown): void {
+    if (this.clients.size === 0) return
+    const buf = this.appends.get(topic) ?? []
+    buf.push(entry)
+    if (buf.length > LIVE_LOG_LIMIT) {
+      buf.splice(0, buf.length - LIVE_LOG_LIMIT)
+    }
+    this.appends.set(topic, buf)
+    this.notify(topic)
+  }
+
+  /** 标记主题变更;无连接时直接丢弃(重连会全量补拉)。合并 + 节流后广播。 */
   notify(...topics: LiveTopic[]): void {
     if (this.clients.size === 0 || topics.length === 0) return
     for (const topic of topics) this.pending.add(topic)
@@ -104,9 +138,10 @@ export class LiveHub {
     this.notify(...LIVE_TOPICS)
   }
 
-  /** 注册连接,返回注销函数。首个连接启动兜底定时器。 */
+  /** 注册连接,返回注销函数。立即给该连接推一份 provider 快照;首个连接启动兜底定时器。 */
   addClient(client: LiveClient): () => void {
     this.clients.add(client)
+    this.pushSnapshots(client)
     if (this.fallbackHandle === null) {
       this.fallbackHandle = this.timers.setInterval(
         () => this.notify(...LIVE_FALLBACK_TOPICS),
@@ -127,24 +162,74 @@ export class LiveHub {
       this.flushHandle = null
     }
     this.pending.clear()
+    this.appends.clear()
+  }
+
+  private pushSnapshots(client: LiveClient): void {
+    const failed: LiveTopic[] = []
+    for (const [topic, provider] of this.providers) {
+      const encoded = this.encodeProvider(topic, provider)
+      if (encoded === null) {
+        failed.push(topic)
+        continue
+      }
+      this.sendTo(client, encoded)
+    }
+    if (failed.length > 0) this.sendTo(client, encodeInvalidate(failed))
+  }
+
+  /** provider 抛错、返回 undefined、或无法序列化时返回 null,调用方降级为 invalidate。 */
+  private encodeProvider(
+    topic: LiveTopic,
+    provider: () => unknown
+  ): string | null {
+    try {
+      const data = provider()
+      if (data === undefined) return null
+      return encodeData(topic, data)
+    } catch {
+      return null
+    }
   }
 
   private flush(): void {
     if (this.pending.size === 0) return
-    const message: LiveInvalidateMessage = {
-      type: "invalidate",
-      topics: [...this.pending],
-    }
+    const topics = [...this.pending]
     this.pending.clear()
     this.lastFlushAt = this.now()
-    const data = JSON.stringify(message)
-    for (const client of [...this.clients]) {
-      try {
-        client.send(data)
-      } catch {
-        // 坏连接由 WS 层的 close/ping 清理;广播不能因单个连接中断。
-        this.removeClient(client)
+
+    const invalidate: LiveTopic[] = []
+    const messages: string[] = []
+    for (const topic of topics) {
+      const provider = this.providers.get(topic)
+      if (provider) {
+        const encoded = this.encodeProvider(topic, provider)
+        if (encoded === null) invalidate.push(topic)
+        else messages.push(encoded)
+        continue
       }
+      const buf = this.appends.get(topic)
+      if (buf && buf.length > 0) {
+        this.appends.set(topic, [])
+        messages.push(encodeAppend(topic, buf))
+        continue
+      }
+      invalidate.push(topic)
+    }
+    if (invalidate.length > 0) messages.push(encodeInvalidate(invalidate))
+    for (const data of messages) this.broadcast(data)
+  }
+
+  private broadcast(data: string): void {
+    for (const client of [...this.clients]) this.sendTo(client, data)
+  }
+
+  private sendTo(client: LiveClient, data: string): void {
+    try {
+      client.send(data)
+    } catch {
+      // 坏连接由 WS 层的 close/ping 清理;广播不能因单个连接中断。
+      this.removeClient(client)
     }
   }
 }

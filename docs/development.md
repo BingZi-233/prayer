@@ -18,12 +18,17 @@ GitHub Actions 会在 PR 和 main 推送时执行检查、生产构建和 Docker
 
 ## 管理后台实时刷新
 
-后台页面不轮询。服务端只经 WebSocket(`/api/live`)推送主题失效
-`{"type":"invalidate","topics":[...]}`，客户端用 `useLiveQuery(url, topics)`
-收到相关主题后重取原 HTTP API。主题枚举见 `lib/core/live/topics.ts`，
-bus 事件到主题的映射集中在 `lib/core/live/sources.ts`；无事件的新写入点直接
-`liveHub.notify(topic)`。WS 升级只能挂在 custom server(`server.ts`)上，
-`next start` / standalone 输出不处理，反代须透传 `Upgrade`/`Connection` 头。
+后台页面不轮询。服务端经 WebSocket(`/api/live`)推送实时变更，协议见
+`lib/core/live/topics.ts`：`status` 推快照 `{"type":"data","topic":"status","data":…}`，
+`logs` 推增量 `{"type":"append","topic":"logs","entries":[…]}`，其余主题仍推失效
+`{"type":"invalidate","topics":[...]}`。客户端 `useLiveQuery(url, topics)` 对失效
+主题重取原 HTTP API；status 直接套用推送数据，logs 按 `seq` 追加。首屏仍走
+HTTP；WS 连上后 status 由服务端立即再推一份快照，logs 则 HTTP 整份重取以补
+断线缺口。bus 事件到主题的映射集中在 `lib/core/live/sources.ts`；无事件的新
+写入点直接 `liveHub.notify(topic)`。status 快照 provider 在组合根
+`bindLiveStatusProvider` 注入 hub（hub 本身不依赖 runtime）。WS 升级只能挂在
+custom server(`server.ts`)上，`next start` / standalone 输出不处理，反代须透传
+`Upgrade`/`Connection` 头。
 
 ## 分层结构
 

@@ -112,8 +112,10 @@ export function useLive() {
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  // 服务端推送 status/overview 失效时重取(见 components/admin/live-socket.ts)
-  const statusQuery = useLiveQuery<Status>("/api/status", STATUS_TOPICS)
+  // status 走 WS 快照;overview 仍是失效后重取 HTTP
+  const statusQuery = useLiveQuery<Status>("/api/status", STATUS_TOPICS, {
+    acceptData: true,
+  })
   const overviewQuery = useLiveQuery<Overview>("/api/overview", OVERVIEW_TOPICS)
   const status = statusQuery.data
   const overview = overviewQuery.data

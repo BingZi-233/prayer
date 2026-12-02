@@ -1,6 +1,6 @@
 import { bus } from "../bus"
 import type { EventMap } from "../chat/events"
-import { logger } from "../logger"
+import { logger, presentLogEntry } from "../logger"
 import { liveHub } from "./hub"
 import type { LiveTopic } from "./topics"
 
@@ -34,5 +34,7 @@ export function bindLiveSources(): void {
   >) {
     bus.on(event, () => liveHub.notify(...topics))
   }
-  logger.onEntry(() => liveHub.notify("logs"))
+  logger.onEntry((entry) => {
+    liveHub.enqueue("logs", presentLogEntry(entry))
+  })
 }

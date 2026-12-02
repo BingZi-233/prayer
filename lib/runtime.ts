@@ -381,4 +381,9 @@ export function getRuntime(): RuntimeManager {
   return g.__runtimeMgr ?? (g.__runtimeMgr = new RuntimeManager())
 }
 
+/** 把 status 快照注入 liveHub。core 不能依赖 runtime,由 instrumentation 调用。 */
+export function bindLiveStatusProvider(): void {
+  liveHub.registerProvider("status", () => getRuntime().getStatus())
+}
+
 export { defaultBuilders }
