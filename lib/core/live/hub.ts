@@ -23,6 +23,12 @@ export interface LiveHubTimers {
 }
 
 export const LIVE_FLUSH_MS = 300
+/**
+ * 两次广播的最小间隔。消息流事件(每条群消息都会触发好几个)在群活跃时
+ * 300ms 合并压不住,后台页面会每隔一两秒重取一批接口;这里节流到最多每 5s 一次。
+ * 安静期后的首个变更仍只等 LIVE_FLUSH_MS。
+ */
+export const LIVE_MIN_INTERVAL_MS = 5_000
 /** 时间派生字段(rx=Ns ago、会话 active、lag)与零散无事件写入的兜底刷新周期 */
 export const LIVE_FALLBACK_MS = 60_000
 export const LIVE_FALLBACK_TOPICS: LiveTopic[] = [
@@ -54,33 +60,44 @@ export class LiveHub {
   private fallbackHandle: unknown = null
   private readonly timers: LiveHubTimers
   private readonly flushMs: number
+  private readonly minIntervalMs: number
   private readonly fallbackMs: number
+  private readonly now: () => number
+  private lastFlushAt = Number.NEGATIVE_INFINITY
 
   constructor(
     options: {
       timers?: LiveHubTimers
       flushMs?: number
+      minIntervalMs?: number
       fallbackMs?: number
+      now?: () => number
     } = {}
   ) {
     this.timers = options.timers ?? defaultTimers
     this.flushMs = options.flushMs ?? LIVE_FLUSH_MS
+    this.minIntervalMs = options.minIntervalMs ?? LIVE_MIN_INTERVAL_MS
     this.fallbackMs = options.fallbackMs ?? LIVE_FALLBACK_MS
+    this.now = options.now ?? Date.now
   }
 
   get clientCount(): number {
     return this.clients.size
   }
 
-  /** 标记主题失效;无连接时直接丢弃(重连会全量补拉)。 */
+  /** 标记主题失效;无连接时直接丢弃(重连会全量补拉)。合并 + 节流后广播。 */
   notify(...topics: LiveTopic[]): void {
     if (this.clients.size === 0 || topics.length === 0) return
     for (const topic of topics) this.pending.add(topic)
     if (this.flushHandle !== null) return
+    const delay = Math.max(
+      this.flushMs,
+      this.lastFlushAt + this.minIntervalMs - this.now()
+    )
     this.flushHandle = this.timers.setTimeout(() => {
       this.flushHandle = null
       this.flush()
-    }, this.flushMs)
+    }, delay)
   }
 
   notifyAll(): void {
@@ -119,6 +136,7 @@ export class LiveHub {
       topics: [...this.pending],
     }
     this.pending.clear()
+    this.lastFlushAt = this.now()
     const data = JSON.stringify(message)
     for (const client of [...this.clients]) {
       try {

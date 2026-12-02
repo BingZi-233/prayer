@@ -9,10 +9,12 @@ import { LIVE_TOPICS, parseLiveMessage } from "@/lib/core/live/topics"
 function fakeTimers() {
   let seq = 0
   const timeouts = new Map<number, () => void>()
+  const delays = new Map<number, number>()
   const intervals = new Map<number, () => void>()
   const timers: LiveHubTimers = {
-    setTimeout: (fn) => {
+    setTimeout: (fn, ms) => {
       timeouts.set(++seq, fn)
+      delays.set(seq, ms)
       return seq
     },
     clearTimeout: (h) => void timeouts.delete(h as number),
@@ -30,7 +32,15 @@ function fakeTimers() {
   const tickIntervals = () => {
     for (const fn of intervals.values()) fn()
   }
-  return { timers, timeouts, intervals, runTimeouts, tickIntervals }
+  const pendingDelays = () => [...timeouts.keys()].map((id) => delays.get(id))
+  return {
+    timers,
+    timeouts,
+    intervals,
+    runTimeouts,
+    tickIntervals,
+    pendingDelays,
+  }
 }
 
 function client() {
@@ -67,6 +77,36 @@ describe("LiveHub", () => {
     expect(b.sent).toEqual(a.sent)
     t.runTimeouts()
     expect(a.sent).toHaveLength(1)
+  })
+
+  it("两次广播间隔不足 minIntervalMs 时推迟到间隔满,期间变更合并", () => {
+    const t = fakeTimers()
+    let now = 100_000
+    const hub = new LiveHub({
+      timers: t.timers,
+      flushMs: 300,
+      minIntervalMs: 5_000,
+      now: () => now,
+    })
+    const a = client()
+    hub.addClient(a)
+    // 安静期后的首个变更只等合并窗口
+    hub.notify("sessions")
+    expect(t.pendingDelays()).toEqual([300])
+    now += 300
+    t.runTimeouts()
+    // 紧接着的变更推迟到距上次广播满 5s
+    now += 1_000
+    hub.notify("status")
+    hub.notify("groups")
+    expect(t.pendingDelays()).toEqual([4_000])
+    now += 4_000
+    t.runTimeouts()
+    expect(a.topics()).toEqual([["sessions"], ["status", "groups"]])
+    // 间隔早已满足:回到合并窗口
+    now += 60_000
+    hub.notify("logs")
+    expect(t.pendingDelays()).toEqual([300])
   })
 
   it("notifyAll 覆盖全部主题", () => {
