@@ -1,4 +1,5 @@
 import { bus, emitErrorSafely } from "../../core/bus"
+import { startIntervalScan } from "../../core/interval-scan"
 import { logger } from "../../core/logger"
 import type { Repo } from "../../core/db/repo"
 import { AGENT_FALLBACK_TEXT, type Agent } from "../agent"
@@ -434,21 +435,14 @@ export function registerUnansweredPoller(
   const scanMs = Number.isFinite(deps.scanMs)
     ? Math.max(PROACTIVE_MIN_SCAN_MS, Math.floor(deps.scanMs!))
     : 60_000
-  let running = false // 防重入:上一轮未结束则跳过本次触发,避免重复兜底
-  const timer = setInterval(() => {
-    if (running) return
-    running = true
-    void scanOnce(d)
-      .catch((err) =>
-        emitErrorSafely({
-          scope: "proactive",
-          err,
-          userVisible: false,
-        })
-      )
-      .finally(() => {
-        running = false
-      })
-  }, scanMs)
-  return () => clearInterval(timer)
+  return startIntervalScan({
+    intervalMs: scanMs,
+    scan: () => scanOnce(d),
+    onError: (err) =>
+      emitErrorSafely({
+        scope: "proactive",
+        err,
+        userVisible: false,
+      }),
+  })
 }
