@@ -1,5 +1,6 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
 import { bus, emitErrorSafely } from "../../core/bus"
+import { startIntervalScan } from "../../core/interval-scan"
 import { logger } from "../../core/logger"
 import { errorMessage } from "../../core/log-context"
 import type { Repo, KbHit } from "../../core/db/repo"
@@ -459,22 +460,16 @@ export function registerReflectionPoller(
 ): () => void {
   const d = resolve(deps)
   const scanMs = deps.scanMs ?? 300_000
-  let running = false // 防重入:上一轮未结束则跳过本次触发,避免同群游标推进前被重复判定/沉淀
-  const timer = setInterval(() => {
-    if (running) return
-    running = true
-    void scanOnce(d)
-      .catch((err) =>
-        emitErrorSafely({
-          scope: "reflection",
-          err,
-          userVisible: false,
-        })
-      )
-      .finally(() => {
-        running = false
-        liveHub.notify("reflection", "groups", "ranking", "overview")
-      })
-  }, scanMs)
-  return () => clearInterval(timer)
+  return startIntervalScan({
+    intervalMs: scanMs,
+    scan: () => scanOnce(d),
+    onError: (err) =>
+      emitErrorSafely({
+        scope: "reflection",
+        err,
+        userVisible: false,
+      }),
+    onSettled: () =>
+      liveHub.notify("reflection", "groups", "ranking", "overview"),
+  })
 }

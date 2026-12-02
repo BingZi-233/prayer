@@ -1,5 +1,6 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
 import { emitErrorSafely } from "../../core/bus"
+import { startIntervalScan } from "../../core/interval-scan"
 import { logger } from "../../core/logger"
 import { errorMessage } from "../../core/log-context"
 import type { Repo } from "../../core/db/repo"
@@ -224,18 +225,11 @@ export async function runScan(deps: TopicPollerDeps): Promise<void> {
 export function registerTopicPoller(deps: TopicPollerDeps): () => void {
   const d = resolve(deps)
   const scanMs = deps.scanMs ?? 300_000
-  let running = false
-  const timer = setInterval(() => {
-    if (running) return
-    running = true
-    void scanOnce(d)
-      .catch((err) =>
-        emitErrorSafely({ scope: "topic", err, userVisible: false })
-      )
-      .finally(() => {
-        running = false
-        liveHub.notify("ranking")
-      })
-  }, scanMs)
-  return () => clearInterval(timer)
+  return startIntervalScan({
+    intervalMs: scanMs,
+    scan: () => scanOnce(d),
+    onError: (err) =>
+      emitErrorSafely({ scope: "topic", err, userVisible: false }),
+    onSettled: () => liveHub.notify("ranking"),
+  })
 }
