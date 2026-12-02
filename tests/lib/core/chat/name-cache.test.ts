@@ -18,7 +18,9 @@ describe("NameCache", () => {
   })
 
   it("群名与用户名分表:同数字 id 互不覆盖", () => {
-    cache.setGroupsList([{ groupId: 10001, groupName: "客服大群" }])
+    cache.setGroupsList([
+      { channel: "qq", chatId: "10001", chatName: "客服大群" },
+    ])
     cache.setMembersList(999, [{ userId: 10001, name: "小明" }])
 
     expect(cache.getGroupName(10001)).toBe("客服大群")
@@ -59,17 +61,17 @@ describe("NameCache", () => {
 
   it("群列表命中后返回拷贝,写回不影响缓存", () => {
     cache.setGroupsList([
-      { groupId: 1, groupName: "甲" },
-      { groupId: 2, groupName: "乙" },
+      { channel: "qq", chatId: "1", chatName: "甲" },
+      { channel: "qq", chatId: "2", chatName: "乙" },
     ])
     const a = cache.getGroupsList()!
-    a[0]!.groupName = "被改"
-    expect(cache.getGroupsList()![0]!.groupName).toBe("甲")
+    a[0]!.chatName = "被改"
+    expect(cache.getGroupsList()![0]!.chatName).toBe("甲")
   })
 
   it("TTL 内 getGroupsList 命中;过期后 miss", () => {
-    cache.setGroupsList([{ groupId: 1, groupName: "甲" }])
-    expect(cache.getGroupsList()?.map((g) => g.groupId)).toEqual([1])
+    cache.setGroupsList([{ channel: "qq", chatId: "1", chatName: "甲" }])
+    expect(cache.getGroupsList()?.map((g) => g.chatId)).toEqual(["1"])
 
     now += NAME_CACHE_TTL_MS - 1
     expect(cache.getGroupsList()).toBeDefined()
@@ -94,7 +96,7 @@ describe("NameCache", () => {
   })
 
   it("clear 清空所有分表与快照", () => {
-    cache.setGroupsList([{ groupId: 1, groupName: "甲" }])
+    cache.setGroupsList([{ channel: "qq", chatId: "1", chatName: "甲" }])
     cache.setMembersList(1, [{ userId: 2, name: "乙" }])
     cache.clear()
     expect(cache.getGroupsList()).toBeUndefined()
@@ -125,13 +127,17 @@ describe("NameCache SQLite 持久化", () => {
     let now = 5_000_000
     const a = new NameCache(() => now)
     a.attachPersistence(store)
-    a.setGroupsList([{ groupId: 42, groupName: "群甲" }])
+    a.setGroupsList([{ channel: "qq", chatId: "42", chatName: "群甲" }])
     a.setMembersList(42, [{ userId: 42, name: "用户甲" }])
 
     // 模拟重启:新内存实例 + 同一 DB
     const b = new NameCache(() => now)
     b.attachPersistence(store)
-    expect(b.getGroupsList()?.[0]).toEqual({ groupId: 42, groupName: "群甲" })
+    expect(b.getGroupsList()?.[0]).toEqual({
+      channel: "qq",
+      chatId: "42",
+      chatName: "群甲",
+    })
     expect(b.getGroupName(42)).toBe("群甲")
     expect(b.getUserName(42)).toBe("用户甲")
     expect(b.getMembersList(42)?.[0]?.name).toBe("用户甲")
@@ -151,7 +157,7 @@ describe("NameCache SQLite 持久化", () => {
     const store = createSqliteNameCachePersistence(db)
     const a = new NameCache()
     a.attachPersistence(store)
-    a.setGroupsList([{ groupId: 1, groupName: "甲" }])
+    a.setGroupsList([{ channel: "qq", chatId: "1", chatName: "甲" }])
     a.clear()
 
     const b = new NameCache()
@@ -188,26 +194,35 @@ describe("NameCache SQLite 持久化", () => {
     const store = createSqliteNameCachePersistence(db)
     const cache = new NameCache()
     cache.attachPersistence(store)
-    expect(cache.getGroupsList()).toEqual([{ groupId: 42, groupName: "群甲" }])
+    expect(cache.getGroupsList()).toEqual([
+      { channel: "qq", chatId: "42", chatName: "群甲" },
+    ])
     expect(cache.getChatName("qq", "42")).toBe("群甲")
     expect(cache.getGroupName(42)).toBe("群甲")
     expect(cache.getChatName("tg", "-1002816910724")).toBe("Packycode Chat")
     expect(cache.getGroupName(-1002816910724)).toBe("Packycode Chat")
   })
 
-  it("群列表快照仍写旧形态 {groupId,groupName}(可回滚)", () => {
+  it("群列表快照同时写 ChatNameRow 与旧 {groupId,groupName}(可回滚)", () => {
     const db = openDb(":memory:", 3)
     const store = createSqliteNameCachePersistence(db)
     const a = new NameCache()
     a.attachPersistence(store)
-    a.setGroupsList([{ groupId: 7, groupName: "新格式" }])
+    a.setGroupsList([{ channel: "qq", chatId: "7", chatName: "新格式" }])
     const raw = (
       db
         .prepare("SELECT rows_json FROM name_cache_groups_list WHERE id = 1")
         .get() as { rows_json: string }
     ).rows_json
     expect(JSON.parse(raw)).toEqual([
-      { groupId: 7, groupName: "新格式" },
+      {
+        channel: "qq",
+        chatId: "7",
+        name: "新格式",
+        chatName: "新格式",
+        groupId: 7,
+        groupName: "新格式",
+      },
     ])
   })
 
@@ -239,5 +254,66 @@ describe("NameCache SQLite 持久化", () => {
     b.attachPersistence(store)
     expect(b.getGroupsList()).toEqual([])
     expect(b.getMembersList(1)).toEqual([])
+  })
+
+  it("同数字 chatId 的 qq 与 tg 不互相覆盖,且都写入 name_cache_chat", () => {
+    const db = openDb(":memory:", 3)
+    const store = createSqliteNameCachePersistence(db)
+    const a = new NameCache()
+    a.attachPersistence(store)
+    a.setChatName("qq", "123", "QQ群")
+    a.setChatName("tg", "123", "TG群")
+
+    expect(a.getChatName("qq", "123")).toBe("QQ群")
+    expect(a.getChatName("tg", "123")).toBe("TG群")
+
+    const rows = db
+      .prepare(
+        "SELECT channel, chat_id, name FROM name_cache_chat ORDER BY channel"
+      )
+      .all() as { channel: string; chat_id: string; name: string }[]
+    expect(rows).toEqual([
+      { channel: "qq", chat_id: "123", name: "QQ群" },
+      { channel: "tg", chat_id: "123", name: "TG群" },
+    ])
+
+    const b = new NameCache()
+    b.attachPersistence(store)
+    expect(b.getChatName("qq", "123")).toBe("QQ群")
+    expect(b.getChatName("tg", "123")).toBe("TG群")
+  })
+
+  it("非数字 chatId 写入 name_cache_chat,不写 INTEGER 表", () => {
+    const db = openDb(":memory:", 3)
+    const store = createSqliteNameCachePersistence(db)
+    const a = new NameCache()
+    a.attachPersistence(store)
+    a.setChatName("tg", "abc-chat", "字母会话")
+
+    expect(
+      db.prepare("SELECT channel, chat_id, name FROM name_cache_chat").get()
+    ).toEqual({ channel: "tg", chat_id: "abc-chat", name: "字母会话" })
+    expect(
+      db.prepare("SELECT COUNT(*) AS n FROM name_cache_group").get()
+    ).toEqual({ n: 0 })
+
+    const b = new NameCache()
+    b.attachPersistence(store)
+    expect(b.getChatName("tg", "abc-chat")).toBe("字母会话")
+  })
+
+  it("name_cache_chat 优先于旧 INTEGER 行", () => {
+    const db = openDb(":memory:", 3)
+    const exp = Date.now() + 86_400_000
+    db.prepare(
+      "INSERT INTO name_cache_group (group_id, name, exp) VALUES (?, ?, ?)"
+    ).run(42, "旧INTEGER", exp)
+    db.prepare(
+      "INSERT INTO name_cache_chat (channel, chat_id, name, exp) VALUES (?, ?, ?, ?)"
+    ).run("qq", "42", "新表", exp)
+
+    const cache = new NameCache()
+    cache.attachPersistence(createSqliteNameCachePersistence(db))
+    expect(cache.getChatName("qq", "42")).toBe("新表")
   })
 })

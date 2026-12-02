@@ -1,22 +1,27 @@
-// name-cache 的 SQLite 持久化层:群列表快照 / 群名分表 / 用户分表 / 成员列表快照。
+// name-cache 的 SQLite 持久化层:群列表快照 / 会话名 / 用户分表 / 成员列表快照。
 // 与内存 NameCache 同步写入,进程重启后从 DB 灌回,TTL 未过则不再打 OneBot。
 // 过期判定的 now 由调用方传入,便于单测注入时钟。
+// 会话名以 name_cache_chat(channel, chat_id TEXT) 为准;旧 INTEGER 表双写双读。
 
 import type Database from "better-sqlite3"
-import type { ChannelId } from "./types"
+import { isChannelId, type ChannelId } from "./types"
 
+/** 通道无关会话显示名。内存、持久化、多通道 API 的同一形态。 */
+export type ChatNameRow = {
+  channel: ChannelId
+  chatId: string
+  chatName: string
+}
+
+/** QQ OneBot 群列表视图。HTTP `/api/onebot/groups` 仍返回这个形状。 */
 export type GroupNameRow = { groupId: number; groupName: string }
+
 /** role 可选:旧缓存无此字段;新写入含 OneBot role(owner/admin/member),供额外监听 AT 等复用 */
 export type UserNameRow = { userId: number; name: string; role?: string }
 
-export type PersistedChatName = {
-  channel: ChannelId
-  chatId: string
-  name: string
-  exp: number
-}
+export type PersistedChatName = ChatNameRow & { exp: number }
 
-type PersistedGroupsSnap = { rows: GroupNameRow[]; exp: number }
+type PersistedGroupsSnap = { rows: ChatNameRow[]; exp: number }
 type PersistedMembersSnap = {
   groupId: number
   rows: UserNameRow[]
@@ -33,7 +38,7 @@ type NameCacheSnapshot = {
 export type NameCachePersistence = {
   /** now: 当前时钟(ms),用于过滤/清扫过期行 */
   load(now: number): NameCacheSnapshot
-  saveGroupsList(rows: GroupNameRow[], exp: number, now: number): void
+  saveGroupsList(rows: ChatNameRow[], exp: number, now: number): void
   /** 单会话名写入(不改动整包 groups list 快照) */
   saveChat(
     channel: ChannelId,
@@ -51,53 +56,77 @@ export type NameCachePersistence = {
   clear(): void
 }
 
-function parseGroupRows(raw: string): GroupNameRow[] | null {
+function chatKey(channel: ChannelId, chatId: string): string {
+  return `${channel}:${chatId}`
+}
+
+/** 旧 INTEGER 主键兼容读：负号 TG，否则 QQ。 */
+function channelFromLegacyGroupId(groupId: number): ChannelId {
+  return groupId < 0 ? "tg" : "qq"
+}
+
+function finiteNumber(v: unknown): number | null {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+function parseGroupRows(raw: string): ChatNameRow[] | null {
   try {
     const v = JSON.parse(raw) as unknown
     if (!Array.isArray(v)) return null
-    return v
-      .map((x) => {
-        const o = x as {
-          groupId?: unknown
-          groupName?: unknown
-          channel?: unknown
-          chatId?: unknown
-          name?: unknown
-        }
-        // 新形态 {channel, chatId, name}；群列表快照只收 QQ
-        if (o.chatId != null || o.channel != null) {
-          if (o.channel != null && o.channel !== "qq") return null
-          const groupId = Number(o.chatId)
-          return {
-            groupId,
-            groupName: String(o.name ?? o.groupName ?? ""),
-          }
-        }
-        // 旧形态 {groupId, groupName}
-        return {
-          groupId: Number(o.groupId),
-          groupName: String(o.groupName ?? o.name ?? ""),
-        }
-      })
-      .filter(
-        (r): r is GroupNameRow =>
-          r != null && Number.isFinite(r.groupId) && r.groupId > 0
-      )
+    const out: ChatNameRow[] = []
+    for (const x of v) {
+      if (!x || typeof x !== "object") continue
+      const o = x as {
+        groupId?: unknown
+        groupName?: unknown
+        channel?: unknown
+        chatId?: unknown
+        name?: unknown
+        chatName?: unknown
+      }
+      // 新形态 {channel, chatId, chatName|name}；群列表快照只收 QQ
+      if (o.chatId != null || o.channel != null) {
+        if (o.channel != null && o.channel !== "qq") continue
+        const groupId = finiteNumber(o.chatId)
+        if (groupId === null || groupId <= 0) continue
+        const chatName = String(o.chatName ?? o.name ?? o.groupName ?? "")
+        if (!chatName) continue
+        out.push({ channel: "qq", chatId: String(groupId), chatName })
+        continue
+      }
+      // 旧形态 {groupId, groupName}
+      const groupId = finiteNumber(o.groupId)
+      if (groupId === null || groupId <= 0) continue
+      const chatName = String(o.groupName ?? o.name ?? "")
+      if (!chatName) continue
+      out.push({ channel: "qq", chatId: String(groupId), chatName })
+    }
+    return out
   } catch {
     return null
   }
 }
 
-// 写盘仍用旧形态 {groupId, groupName}:回滚到旧版本时可直接读回(读侧两种都认)
-function serializeGroupRows(rows: GroupNameRow[]): string {
+/**
+ * 同时写 ChatNameRow 与旧 {groupId, groupName}:
+ * 回滚到只认 groupId 的版本时,群列表快照仍能读回(TTL 内不必重拉 OneBot)。
+ */
+function serializeGroupRows(rows: ChatNameRow[]): string {
   return JSON.stringify(
-    rows.map((r) => ({ groupId: r.groupId, groupName: r.groupName }))
+    rows.map((r) => {
+      const n = finiteNumber(r.chatId)
+      const dual =
+        n !== null && n > 0 ? { groupId: n, groupName: r.chatName } : {}
+      return {
+        channel: r.channel,
+        chatId: r.chatId,
+        name: r.chatName,
+        chatName: r.chatName,
+        ...dual,
+      }
+    })
   )
-}
-
-/** 旧 INTEGER 主键兼容读：负号 TG，否则 QQ。新写入仍用 Number(chatId)。 */
-function channelFromLegacyGroupId(groupId: number): ChannelId {
-  return groupId < 0 ? "tg" : "qq"
 }
 
 function parseUserRows(raw: string): UserNameRow[] | null {
@@ -126,6 +155,9 @@ export function createSqliteNameCachePersistence(
   const loadGroupsList = db.prepare(
     "SELECT rows_json, exp FROM name_cache_groups_list WHERE id = 1"
   )
+  const loadChats = db.prepare(
+    "SELECT channel, chat_id, name, exp FROM name_cache_chat"
+  )
   const loadGroups = db.prepare(
     "SELECT group_id, name, exp FROM name_cache_group"
   )
@@ -137,6 +169,10 @@ export function createSqliteNameCachePersistence(
   const upsertGroupsList = db.prepare(
     `INSERT INTO name_cache_groups_list (id, rows_json, exp) VALUES (1, ?, ?)
      ON CONFLICT(id) DO UPDATE SET rows_json = excluded.rows_json, exp = excluded.exp`
+  )
+  const upsertChat = db.prepare(
+    `INSERT INTO name_cache_chat (channel, chat_id, name, exp) VALUES (?, ?, ?, ?)
+     ON CONFLICT(channel, chat_id) DO UPDATE SET name = excluded.name, exp = excluded.exp`
   )
   const upsertGroup = db.prepare(
     `INSERT INTO name_cache_group (group_id, name, exp) VALUES (?, ?, ?)
@@ -152,9 +188,11 @@ export function createSqliteNameCachePersistence(
   )
 
   const clearGroupsList = db.prepare("DELETE FROM name_cache_groups_list")
+  const clearChats = db.prepare("DELETE FROM name_cache_chat")
   const clearGroups = db.prepare("DELETE FROM name_cache_group")
   const clearUsers = db.prepare("DELETE FROM name_cache_user")
   const clearMembers = db.prepare("DELETE FROM name_cache_members")
+  const purgeChats = db.prepare("DELETE FROM name_cache_chat WHERE exp <= ?")
   const purgeGroups = db.prepare("DELETE FROM name_cache_group WHERE exp <= ?")
   const purgeUsers = db.prepare("DELETE FROM name_cache_user WHERE exp <= ?")
   const purgeMembers = db.prepare(
@@ -166,16 +204,28 @@ export function createSqliteNameCachePersistence(
 
   function purgeExpired(now: number): void {
     purgeGroupsList.run(now)
+    purgeChats.run(now)
     purgeGroups.run(now)
     purgeUsers.run(now)
     purgeMembers.run(now)
   }
 
+  function writeChat(
+    channel: ChannelId,
+    chatId: string,
+    name: string,
+    exp: number
+  ): void {
+    upsertChat.run(channel, chatId, name, exp)
+    const n = finiteNumber(chatId)
+    if (n !== null) upsertGroup.run(n, name, exp)
+  }
+
   const saveGroupsTx = db.transaction(
-    (rows: GroupNameRow[], exp: number, now: number) => {
+    (rows: ChatNameRow[], exp: number, now: number) => {
       purgeExpired(now)
       upsertGroupsList.run(serializeGroupRows(rows), exp)
-      for (const r of rows) upsertGroup.run(r.groupId, r.groupName, exp)
+      for (const r of rows) writeChat(r.channel, r.chatId, r.chatName, exp)
     }
   )
 
@@ -189,6 +239,7 @@ export function createSqliteNameCachePersistence(
 
   const clearTx = db.transaction(() => {
     clearGroupsList.run()
+    clearChats.run()
     clearGroups.run()
     clearUsers.run()
     clearMembers.run()
@@ -207,16 +258,39 @@ export function createSqliteNameCachePersistence(
         if (rows) groupsSnap = { rows, exp: gl.exp }
       }
 
-      const chats: PersistedChatName[] = (
-        loadGroups.all() as { group_id: number; name: string; exp: number }[]
-      )
-        .filter((r) => r.exp > now)
-        .map((r) => ({
-          channel: channelFromLegacyGroupId(r.group_id),
-          chatId: String(r.group_id),
-          name: r.name,
+      const chats: PersistedChatName[] = []
+      const seen = new Set<string>()
+      for (const r of loadChats.all() as {
+        channel: string
+        chat_id: string
+        name: string
+        exp: number
+      }[]) {
+        if (r.exp <= now) continue
+        if (!isChannelId(r.channel)) continue
+        const chatId = String(r.chat_id)
+        if (!chatId) continue
+        seen.add(chatKey(r.channel, chatId))
+        chats.push({
+          channel: r.channel,
+          chatId,
+          chatName: r.name,
           exp: r.exp,
-        }))
+        })
+      }
+      for (const r of loadGroups.all() as {
+        group_id: number
+        name: string
+        exp: number
+      }[]) {
+        if (r.exp <= now) continue
+        const channel = channelFromLegacyGroupId(r.group_id)
+        const chatId = String(r.group_id)
+        const key = chatKey(channel, chatId)
+        if (seen.has(key)) continue
+        seen.add(key)
+        chats.push({ channel, chatId, chatName: r.name, exp: r.exp })
+      }
 
       const users = (
         loadUsers.all() as { user_id: number; name: string; exp: number }[]
@@ -243,11 +317,11 @@ export function createSqliteNameCachePersistence(
       saveGroupsTx(rows, exp, now)
     },
 
-    saveChat(_channel, chatId, name, exp, now) {
-      const n = Number(chatId)
-      if (!Number.isFinite(n)) return
+    saveChat(channel, chatId, name, exp, now) {
+      const id = String(chatId).trim()
+      if (!id || !name) return
       purgeExpired(now)
-      upsertGroup.run(n, name, exp)
+      writeChat(channel, id, name, exp)
     },
 
     saveMembersList(groupId, rows, exp, now) {
