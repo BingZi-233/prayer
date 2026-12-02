@@ -1,4 +1,5 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
+import { pickObjectFieldDual } from "../model/json-output"
 import { runModelTask } from "../model/model-task"
 import {
   UNTRUSTED_USER_BEGIN,
@@ -48,17 +49,13 @@ export function buildAnswerabilitySystem(brandInput?: BrandInput): string {
 {"answer":true} 或 {"answer":false}`
 }
 
+// 括号配对取最后一个含 answer 的对象。贪婪正则把两段 JSON 拼成非法串
+// 后 fail-closed 成 error,可答消息会被轮询卡住重试。
 function parseAnswer(s: string): AnswerabilityResult {
-  const m = s.match(/\{[\s\S]*\}/)
-  if (!m) return { decision: "error", reason: "invalid_output" }
-  try {
-    const answer = JSON.parse(m[0])?.answer
-    if (answer === true) return { decision: "answerable" }
-    if (answer === false) return { decision: "not_answerable" }
-    return { decision: "error", reason: "invalid_output" }
-  } catch {
-    return { decision: "error", reason: "invalid_output" }
-  }
+  const answer = pickObjectFieldDual(null, s, ["answer"])?.answer
+  if (answer === true) return { decision: "answerable" }
+  if (answer === false) return { decision: "not_answerable" }
+  return { decision: "error", reason: "invalid_output" }
 }
 
 function isTimeoutError(err: unknown): boolean {

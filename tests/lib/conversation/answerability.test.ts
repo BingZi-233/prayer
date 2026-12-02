@@ -44,6 +44,15 @@ describe("answerability 判官", () => {
     })
   })
 
+  // drainQuery 多轮拼接两段 JSON 时,贪婪正则拼成非法串,fail-closed 成
+  // error(invalid_output)。括号配对应取最后一个合法对象。
+  it("模型输出含两个 JSON 对象时取最后一个", async () => {
+    const c = makeAnswerabilityClassifier({
+      queryFn: fakeQuery('{"answer":false}{"answer":true}') as never,
+    })
+    expect(await c("claude 的价格多少?")).toEqual({ decision: "answerable" })
+  })
+
   it("LLM 抛错 → error(classifier_error)", async () => {
     const c = makeAnswerabilityClassifier({
       queryFn: (() => {
