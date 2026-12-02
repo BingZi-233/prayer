@@ -1,3 +1,4 @@
+import { legacyPolicyKeyToClear } from "@/lib/core/chat/enabled-chats"
 import type { ChannelId } from "@/lib/core/chat/types"
 import type { Tri, GroupPolicy, Row } from "./types"
 
@@ -28,8 +29,7 @@ export function policyWritePayload(
   policy: GroupPolicy | null
 ): Record<string, GroupPolicy | null> {
   const out: Record<string, GroupPolicy | null> = { [row.policyKey]: policy }
-  if (row.channel === "qq" && row.chatId) {
-    out[row.chatId] = null
-  }
+  const legacy = legacyPolicyKeyToClear(row.channel, row.chatId)
+  if (legacy !== null) out[legacy] = null
   return out
 }
