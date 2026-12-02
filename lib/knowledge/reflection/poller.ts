@@ -22,6 +22,7 @@ import {
   RETENTION_RESOLUTION_MS,
   RETENTION_SEEN_MS,
 } from "../../core/db/retention"
+import { liveHub } from "../../core/live/hub"
 
 export interface ReflectionPollerDeps {
   repo: Repo
@@ -472,6 +473,7 @@ export function registerReflectionPoller(
       )
       .finally(() => {
         running = false
+        liveHub.notify("reflection", "groups", "ranking", "overview")
       })
   }, scanMs)
   return () => clearInterval(timer)

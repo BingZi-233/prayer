@@ -16,6 +16,21 @@ GitHub Actions 会在 PR 和 main 推送时执行检查、生产构建和 Docker
 知识库预热与主动回复，避免开发检查触发真实客服应答。配置页至少检查：修改、
 切换标签后保留草稿、保存、刷新回读、请求失败后重试。
 
+## 管理后台实时刷新
+
+后台页面不轮询。服务端经 WebSocket(`/api/live`)推送实时变更，协议见
+`lib/core/live/topics.ts`：`status`/`overview`/`usage` 推快照
+`{"type":"data","topic":…,"data":…}`，`logs` 推增量
+`{"type":"append","topic":"logs","entries":[…]}`，其余主题仍推失效
+`{"type":"invalidate","topics":[...]}`。客户端 `useLiveQuery(url, topics)` 对失效
+主题重取原 HTTP API；有 `acceptData` 的主题直接套用推送数据，logs 按 `seq`
+追加。首屏仍走 HTTP；WS 连上后服务端立即再推一份 provider 快照，logs 则 HTTP
+整份重取以补断线缺口。bus 事件到主题的映射集中在 `lib/core/live/sources.ts`；
+无事件的新写入点直接 `liveHub.notify(topic)`。快照 provider 在组合根
+`bindLiveSnapshotProviders` 注入 hub（hub 本身不依赖 runtime/DB）。WS 升级只能挂在
+custom server(`server.ts`)上，`next start` / standalone 输出不处理，反代须透传
+`Upgrade`/`Connection` 头。
+
 ## 分层结构
 
 `lib/` 已按能力分五层，单向依赖，只准从上往下：

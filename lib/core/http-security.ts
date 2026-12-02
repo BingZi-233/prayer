@@ -180,3 +180,47 @@ function originFor(value: string): string | null {
     return null
   }
 }
+
+/**
+ * 浏览器视角下本站的 origin,供 isSameOriginRequest 比较。
+ * proxy.ts 与 WS 升级(lib/core/live/upgrade.ts)共用。
+ */
+export function expectedOrigin(
+  requestUrl: string,
+  headers: Pick<Headers, "get">,
+  trustProxy = process.env.TRUST_PROXY === "true"
+): string | undefined {
+  let url: URL
+  try {
+    url = new URL(requestUrl)
+  } catch {
+    return undefined
+  }
+  if (!trustProxy) {
+    // `-H 0.0.0.0` 绑定时 request.url 的 host 可能是绑定地址,而浏览器用的是
+    // 它请求的 Host(localhost 或局域网名)。Host 仍按请求自身协议校验;
+    // forwarded host/proto 只在下面显式的代理模式里才信任。
+    const host = headers.get("host")?.split(",")[0]?.trim()
+    if (host) {
+      try {
+        return new URL(`${url.protocol}//${host}`).origin
+      } catch {
+        // Host 畸形时回退到解析出的 origin。
+      }
+    }
+    return url.origin
+  }
+  const host =
+    headers.get("x-forwarded-host")?.split(",")[0]?.trim() || url.host
+  const protocol =
+    headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
+    url.protocol.replace(/:$/, "")
+  if (!host || (protocol !== "http" && protocol !== "https")) {
+    return url.origin
+  }
+  try {
+    return new URL(`${protocol}://${host}`).origin
+  } catch {
+    return url.origin
+  }
+}

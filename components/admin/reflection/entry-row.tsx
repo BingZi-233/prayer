@@ -11,7 +11,7 @@ import { reviewBadge, reviewNoteLine } from "./review-label"
 import type { Entry, EntryDetail } from "./types"
 
 // 单条条目行:列表只带预览截断(SQL 内截断),首次展开才拉单条详情拿全文
-// (摘要常驻 3 秒轮询,全文按需,避免响应到 MB 级)
+// (摘要随推送重取,全文按需,避免响应到 MB 级)
 export function EntryRow({
   e,
   acting,
@@ -46,7 +46,7 @@ export function EntryRow({
         : e.chatId
           ? `${e.channel ? `${e.channel} ` : ""}${e.chatId}`
           : "全局"
-  // 详情接口与列表同源,展开后以详情为准(列表是 3s 轮询,可能已更新)
+  // 详情接口与列表同源,展开后以详情为准(列表随推送重取,可能已更新)
   const noteLine = reviewNoteLine(detail ?? e)
 
   async function load() {

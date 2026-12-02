@@ -29,9 +29,12 @@ import { MetricRows } from "@/components/admin/stat"
 import { SectionCard } from "@/components/admin/section-card"
 import { ItemCard } from "@/components/admin/item-card"
 import { DataState } from "@/components/admin/data-state"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { useGroupNames } from "@/lib/core/chat/group-name"
 import { formatDuration } from "@/lib/core/format-duration"
+
+const GROUPS_TOPICS: readonly LiveTopic[] = ["groups"]
 
 interface GroupRow {
   groupId: number
@@ -69,7 +72,7 @@ export default function ProactivePage() {
     error,
     loading,
     refresh,
-  } = usePolling<Data>("/api/proactive")
+  } = useLiveQuery<Data>("/api/proactive", GROUPS_TOPICS)
   const { name } = useGroupNames()
   const [busy, setBusy] = useState(false)
   const [marking, setMarking] = useState<number | null>(null)

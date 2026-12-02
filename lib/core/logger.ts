@@ -8,6 +8,8 @@ type LogLevel = "info" | "warn" | "error"
  * 纯时间线:每次写入都是一条独立记录,不做去重合并、不做错误分类。
  */
 export interface LogEntry {
+  /** 进程内单调递增序号,WS 增量去重用;clear() 不重置 */
+  seq: number
   ts: number
   level: LogLevel
   /** 列表默认展示的人话摘要 */
@@ -46,6 +48,31 @@ function bounded(value: string, max: number): string {
   return redacted.length > max ? `${redacted.slice(0, max - 1)}…` : redacted
 }
 
+function boundField(
+  value: string | undefined,
+  max: number
+): string | undefined {
+  if (value === undefined) return undefined
+  return bounded(value, max)
+}
+
+/**
+ * 管理面展示用:再脱敏/截断,并去掉与 msg 相同的 raw。
+ * /api/logs 与 WS 增量共用,保证两条路径条目形状一致。
+ */
+export function presentLogEntry(e: LogEntry): LogEntry {
+  const msg = boundField(e.msg, MAX_LOG_MESSAGE_CHARS) ?? ""
+  const raw = boundField(e.raw, MAX_LOG_RAW_CHARS)
+  return {
+    ...e,
+    scope: boundField(e.scope, MAX_LOG_CONTEXT_CHARS),
+    chatId: boundField(e.chatId, MAX_LOG_CONTEXT_CHARS),
+    sessionKey: boundField(e.sessionKey, MAX_LOG_CONTEXT_CHARS),
+    msg,
+    raw: raw !== msg ? raw : undefined,
+  }
+}
+
 /** 会话标识：优先 channel:chatId，回退旧 groupId */
 function chatIdentity(
   e: Pick<LogEntry, "channel" | "chatId" | "groupId">
@@ -69,12 +96,23 @@ export function consoleLine(e: LogEntry): string {
 
 class RingLogger {
   private buf: LogEntry[] = []
+  /** 进程内计数,clear() 不回头 */
+  private nextSeq = 0
   /** captureConsole 前保存的原始 console,emit 时写 pm2 不回环 */
   private origConsole: {
     log: (...a: unknown[]) => void
     warn: (...a: unknown[]) => void
     error: (...a: unknown[]) => void
   } | null = null
+  private listeners = new Set<(entry: LogEntry) => void>()
+
+  /** 订阅新写入的日志条目(实时刷新用),返回取消函数。监听器异常被吞掉。 */
+  onEntry(listener: (entry: LogEntry) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
 
   setOrigConsole(c: RingLogger["origConsole"] | null): void {
     this.origConsole = c
@@ -102,6 +140,7 @@ class RingLogger {
     partial: { level: LogLevel; msg: string } & Partial<LogEntry> & LogMeta
   ): LogEntry {
     const entry: LogEntry = {
+      seq: ++this.nextSeq,
       ts: Date.now(),
       level: partial.level,
       msg: bounded(partial.msg, MAX_LOG_MESSAGE_CHARS),
@@ -127,6 +166,13 @@ class RingLogger {
     this.buf.push(entry)
     if (this.buf.length > MAX) this.buf.splice(0, this.buf.length - MAX)
     this.writeStdout(entry)
+    for (const listener of this.listeners) {
+      try {
+        listener(entry)
+      } catch {
+        // 观察者不能让写日志失败,也不能再写日志(回环)。
+      }
+    }
     return entry
   }
 

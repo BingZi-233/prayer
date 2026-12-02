@@ -6,6 +6,7 @@
 
 import type { Repo } from "../../core/db/repo"
 import { CS_KB_TOOL_ID, mcpToolSuffix } from "../tool-policy"
+import { liveHub } from "../../core/live/hub"
 
 /** 总 run 数特殊行:覆盖率的分母 */
 export const RUN_TOTAL_TOOL = "__run__"
@@ -141,6 +142,8 @@ function dayKey(d = new Date()): string {
 export function bindToolStatsPersistence(repo: Repo): () => void {
   toolStats.setPersist((site, rows) => {
     repo.addToolStatsDaily(dayKey(), site, rows)
+    // 工具日表只出现在 /api/usage,不改 overview 字段
+    liveHub.notify("usage")
   })
   return () => toolStats.setPersist(undefined)
 }

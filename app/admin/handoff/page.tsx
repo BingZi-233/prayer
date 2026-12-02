@@ -20,8 +20,11 @@ import { RelativeTime } from "@/components/relative-time"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { DataState } from "@/components/admin/data-state"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { useGroupNames, useMemberNames } from "@/lib/core/chat/group-name"
+
+const SESSIONS_TOPICS: readonly LiveTopic[] = ["sessions"]
 
 interface Sess {
   key: string
@@ -43,7 +46,10 @@ function hangLabel(since: number | null | undefined): string {
 }
 
 export default function HandoffQueuePage() {
-  const { data, error, loading, refresh } = usePolling<Sess[]>("/api/sessions")
+  const { data, error, loading, refresh } = useLiveQuery<Sess[]>(
+    "/api/sessions",
+    SESSIONS_TOPICS
+  )
   const { label } = useGroupNames()
   const rows = useMemo(
     () =>

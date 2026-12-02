@@ -24,9 +24,14 @@ import { cn } from "@/lib/core/utils"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { DataState, EmptyState } from "@/components/admin/data-state"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import { appendLogEntries, asSeqEntries } from "@/lib/core/live/log-merge"
+import type { LiveTopic } from "@/lib/core/live/topics"
+
+const LOGS_TOPICS: readonly LiveTopic[] = ["logs"]
 
 interface Log {
+  seq: number
   ts: number
   level: string
   msg: string
@@ -104,9 +109,15 @@ function formatExport(l: Log): string {
   return bits.join(" | ")
 }
 
-// 同一毫秒可能写入多条(不再去重),index 参与 key 保证唯一
-function rowKey(l: Log, i: number): string {
-  return `${l.ts}-${i}`
+function mergeLogs(baseline: Log[] | null, incoming: unknown[]): Log[] {
+  return appendLogEntries(
+    asSeqEntries<Log>(baseline),
+    asSeqEntries<Log>(incoming)
+  )
+}
+
+function rowKey(l: Log): string {
+  return `s${l.seq}`
 }
 
 function hasExpandableDetail(l: Log): boolean {
@@ -119,7 +130,11 @@ function hasExpandableDetail(l: Log): boolean {
 }
 
 export default function LogsPage() {
-  const { data, error, loading, refresh } = usePolling<Log[]>("/api/logs")
+  const { data, error, loading, refresh } = useLiveQuery<Log[]>(
+    "/api/logs",
+    LOGS_TOPICS,
+    { mergeAppend: mergeLogs }
+  )
   // useMemo 固定引用:data 未变时 logs 不变,下游 useMemo 依赖才稳定
   const logs = useMemo(() => data ?? [], [data])
   const [levels, setLevels] = useState<Set<string>>(
@@ -153,7 +168,7 @@ export default function LogsPage() {
     getScrollElement: () => parentRef.current,
     estimateSize: () => 31,
     overscan: 12,
-    getItemKey: (i) => rowKey(shown[i], i),
+    getItemKey: (i) => rowKey(shown[i]),
   })
 
   // 追新:未暂停时滚到最新一条
@@ -275,7 +290,7 @@ export default function LogsPage() {
                 >
                   {virtualizer.getVirtualItems().map((vi) => {
                     const l = shown[vi.index]
-                    const key = rowKey(l, vi.index)
+                    const key = rowKey(l)
                     const open = expanded.has(key)
                     const s = levelStyle(l.level)
                     const chat = chatLabel(l)

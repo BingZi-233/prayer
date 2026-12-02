@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { after, NextResponse } from "next/server"
 import type { Repo } from "./db/repo"
 import { fail, ok, safeApiError } from "./api"
+import { liveHub } from "./live/hub"
 import { logger } from "./logger"
 
 type JobResult =
@@ -102,6 +103,8 @@ export function startAdminJob(
         job.status = "completed"
         job.completedAt = Date.now()
         store.active.delete(key)
+        // 等待异步任务的后台页面靠这次失效得知终态(不再轮询 job 状态)。
+        liveHub.notifyAll()
       }
     })
   } catch (err) {

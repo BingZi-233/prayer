@@ -6,7 +6,8 @@ import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { MetricRows } from "@/components/admin/stat"
 import { DataState } from "@/components/admin/data-state"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import {
   TableBody,
   TableCell,
@@ -19,6 +20,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RelativeTime } from "@/components/relative-time"
+
+const RANKING_TOPICS: readonly LiveTopic[] = ["ranking"]
 
 type Win = "7d" | "30d" | "all"
 interface Topic {
@@ -49,7 +52,7 @@ export default function RankingPage() {
     error,
     loading,
     refresh,
-  } = usePolling<Data>(`/api/ranking?window=${win}`, 30_000)
+  } = useLiveQuery<Data>(`/api/ranking?window=${win}`, RANKING_TOPICS)
 
   return (
     <PageShell>

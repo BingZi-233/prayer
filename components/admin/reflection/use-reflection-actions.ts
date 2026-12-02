@@ -2,20 +2,23 @@
 
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { fetchApi } from "@/lib/core/http-client"
 import type { Data, EntryStatus } from "./types"
 import { runReflectionAction } from "./request-action"
+
+const REFLECTION_TOPICS: readonly LiveTopic[] = ["reflection"]
 
 /**
  * reflection 页的数据、派生计数与两个动作。
  *
  * 两者互不依赖:autoPromote 用 promoteBusy,act 用 acting(各管各的
  * 「正在操作哪一行」的锁,彼此不读对方的状态)。共享的只有 /api/reflection 这一份
- * 轮询数据与 refresh —— 所以整体收进一个 hook,不必按动作再拆。
+ * 实时数据与 refresh —— 所以整体收进一个 hook,不必按动作再拆。
  */
 export function useReflectionActions() {
-  // 状态筛选在服务端 SQL 层过滤;切换即换轮询 url
+  // 状态筛选在服务端 SQL 层过滤;切换即换查询 url
   const [statusFilter, setStatusFilter] = useState<EntryStatus | null>(null)
   const [page, setPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
@@ -33,7 +36,10 @@ export function useReflectionActions() {
     error,
     loading,
     refresh,
-  } = usePolling<Data>(`/api/reflection?${query.toString()}`)
+  } = useLiveQuery<Data>(
+    `/api/reflection?${query.toString()}`,
+    REFLECTION_TOPICS
+  )
   const [promoteBusy, setPromoteBusy] = useState(false)
   const [acting, setActing] = useState<number | null>(null)
   const lifecycle = useRef<AbortController | null>(null)

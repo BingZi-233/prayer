@@ -8,7 +8,8 @@ import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { MetricRows } from "@/components/admin/stat"
 import { DataState } from "@/components/admin/data-state"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { useGroupNames } from "@/lib/core/chat/group-name"
 import { channelLabel } from "@/lib/core/chat/channel-labels"
 import { formatDuration } from "@/lib/core/format-duration"
@@ -26,9 +27,12 @@ import { useGroupPolicyForm } from "@/components/admin/groups/use-group-policy-f
 import { GroupTable } from "@/components/admin/groups/group-table"
 import { PolicySheet } from "@/components/admin/groups/policy-sheet"
 
+const GROUPS_TOPICS: readonly LiveTopic[] = ["groups"]
+
 export default function GroupsPage() {
-  const { data, error, loading, refresh } = usePolling<ActivityData>(
-    "/api/groups/activity"
+  const { data, error, loading, refresh } = useLiveQuery<ActivityData>(
+    "/api/groups/activity",
+    GROUPS_TOPICS
   )
   const { chatName } = useGroupNames()
   const [busyKey, setBusyKey] = useState<string | null>(null)

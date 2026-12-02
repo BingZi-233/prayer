@@ -1,4 +1,5 @@
-// PM2 进程配置。单进程:Next.js prod server 通过 instrumentation.ts 拉起 OneBot 客服 Agent。
+// PM2 进程配置。单进程:custom server(server.ts)承载 Next.js 与管理后台实时 WS(/api/live),
+// instrumentation.ts 拉起 OneBot 客服 Agent。
 // better-sqlite3(native)+ 单条 NapCat WS 长连接 → 必须 fork 模式、单实例,不可 cluster。
 /* eslint-disable @typescript-eslint/no-require-imports -- .cjs 是 pm2 的 CommonJS 配置,require 为合法入口写法 */
 const path = require("path")
@@ -7,17 +8,21 @@ module.exports = {
   apps: [
     {
       name: "prayer",
-      // 直接调 next 二进制,避开 pnpm 包一层子进程(pm2 停止时能精确杀到 node)
-      script: "node_modules/next/dist/bin/next",
-      args: "start -H 0.0.0.0 -p 3000",
+      // custom server:`next start` 不暴露 http server,无法处理 /api/live 的 WS 升级。
+      // Node 24 原生剥离类型直接跑 .ts;显式 interpreter,避免 pm2 按扩展名找 ts-node。
+      // 仍是 node 直跑,无 pnpm 子进程(pm2 停止时能精确杀到 node)。
+      script: "server.ts",
+      interpreter: "node",
       cwd: __dirname,
       instances: 1,
       exec_mode: "fork",
       autorestart: true,
       max_memory_restart: "1G",
-      // Next 自身加载 .env*;这里仅兜底 NODE_ENV
+      // Next 自身加载 .env*;这里兜底 NODE_ENV 与监听地址
       env: {
         NODE_ENV: "production",
+        PORT: 3000,
+        HOSTNAME: "0.0.0.0",
       },
       error_file: path.join(__dirname, "logs/pm2-error.log"),
       out_file: path.join(__dirname, "logs/pm2-out.log"),

@@ -6,12 +6,13 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
-  useState,
 } from "react"
 import { usePathname } from "next/navigation"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { DEFAULT_BRAND } from "@/lib/core/brand"
 import type { ChannelId } from "@/lib/core/chat/types"
+import type { OverviewSnapshot } from "@/lib/core/overview"
 
 const ADMIN_PAGE_TITLES: Record<string, string> = {
   "/admin/logs": "运行日志",
@@ -55,46 +56,18 @@ export interface Status {
   channels: ChannelStatusView[]
 }
 
-/** /api/overview 的结果指标(今日 0 点起) */
-interface OverviewMetrics {
-  since: number
-  auto: number
-  proactive: number
-  handoff: number
-  error: number
-  operationalErrors: number
-  blocked: number
-  proactiveSilent: number
-  autoResolutionRate: number | null
-  proactiveBad: number
-  usageCostUsd: number
-  usageBudgetUsd: number
-  outbox?: {
-    pending: number
-    sending: number
-    sent: number
-    failed: number
-  }
-  storage?: { dbBytes: number; walBytes: number; shmBytes: number }
-}
+export type Overview = OverviewSnapshot
 
-export interface Overview {
-  brandName?: string
-  brandDescription?: string
-  enabledChats: number
-  reflectionCount: number
-  /** 待审反思条数(积压提醒) */
-  reflectionPendingCount?: number
-  humanSessions: number
-  metrics?: OverviewMetrics
-}
 interface Live {
   status: Status | null
   overview: Overview | null
   lastUpdated: number | null
-  /** 立即触发一次状态/总览刷新(轮询节流外的主动刷新,如重启后) */
+  /** 立即触发一次状态/总览刷新(推送之外的主动刷新,如重启后) */
   refresh: () => Promise<void>
 }
+
+const STATUS_TOPICS: readonly LiveTopic[] = ["status"]
+const OVERVIEW_TOPICS: readonly LiveTopic[] = ["overview"]
 
 const LiveCtx = createContext<Live>({
   status: null,
@@ -109,52 +82,21 @@ export function useLive() {
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const [status, setStatus] = useState<Status | null>(null)
-  const [overview, setOverview] = useState<Overview | null>(null)
-  const [lastUpdated, setLastUpdated] = useState<number | null>(null)
-  // 在飞的请求(闸门:慢接口下裸轮询会无脑堆请求,曾把生产打成 502 的模式)
-  const inFlight = useRef<Promise<void> | null>(null)
-  // 暴露给消费方的主动刷新:指向最新一轮 effect 里的 load
-  const loadRef = useRef<() => Promise<void>>(async () => {})
-
-  useEffect(() => {
-    let alive = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    async function load(): Promise<void> {
-      if (inFlight.current) return inFlight.current
-      const p = (async () => {
-        try {
-          const [st, ov] = await Promise.all([
-            fetch("/api/status").then((x) => x.json()),
-            fetch("/api/overview").then((x) => x.json()),
-          ])
-          if (!alive) return
-          if (st.ok) setStatus(st.data)
-          if (ov.ok) setOverview(ov.data)
-          setLastUpdated(Date.now())
-        } catch {
-          /* 轮询失败静默,保留上次值 */
-        } finally {
-          // 并发 load 已被开头闸门挡住,能走到结束的只有本轮 → 直接置空即可
-          inFlight.current = null
-        }
-      })()
-      inFlight.current = p
-      return p
+  // status/overview 走 WS 快照;首屏仍 HTTP
+  const statusQuery = useLiveQuery<Status>("/api/status", STATUS_TOPICS, {
+    acceptData: true,
+  })
+  const overviewQuery = useLiveQuery<Overview>(
+    "/api/overview",
+    OVERVIEW_TOPICS,
+    {
+      acceptData: true,
     }
-    loadRef.current = load
-    // 递归 setTimeout:上一发结束才排下一发;隐藏标签页跳过请求,回前台即恢复
-    const tick = async () => {
-      if (!document.hidden) await load()
-      if (!alive) return
-      timer = setTimeout(tick, 3000)
-    }
-    void tick()
-    return () => {
-      alive = false
-      if (timer) clearTimeout(timer)
-    }
-  }, [])
+  )
+  const status = statusQuery.data
+  const overview = overviewQuery.data
+  const lastUpdated =
+    Math.max(statusQuery.updatedAt ?? 0, overviewQuery.updatedAt ?? 0) || null
 
   // 标题保留品牌、当前后台上下文与待处理人工会话数；不放会话或客户标识。
   useEffect(() => {
@@ -164,14 +106,15 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     document.title = n > 0 ? `(${n}) ${title}` : title
   }, [overview?.brandName, overview?.humanSessions, pathname])
 
-  // 主动刷新:等在飞的落地后再补一发,确保拿到调用时刻之后的数据
-  // (restart 后必须 —— 直接 load 会撞闸门空转,旧数据还能写进 state)
+  // 主动刷新(如重启后):排在在飞请求之后再补一发,确保拿到调用时刻之后的数据
+  const refreshStatus = statusQuery.refresh
+  const refreshOverview = overviewQuery.refresh
   const refresh = useCallback(async () => {
-    while (inFlight.current) {
-      await inFlight.current.catch(() => {})
-    }
-    return loadRef.current()
-  }, [])
+    await Promise.all([
+      refreshStatus({ force: true }),
+      refreshOverview({ force: true }),
+    ])
+  }, [refreshStatus, refreshOverview])
 
   const value = useMemo(
     () => ({ status, overview, lastUpdated, refresh }),

@@ -3,6 +3,7 @@ import {
   logger,
   captureConsole,
   consoleLine,
+  presentLogEntry,
   MAX_LOG_CONTEXT_CHARS,
   MAX_LOG_MESSAGE_CHARS,
   MAX_LOG_RAW_CHARS,
@@ -17,6 +18,7 @@ describe("logger ring buffer", () => {
     expect(lines).toHaveLength(1)
     expect(lines[0].msg).toBe("hello")
     expect(lines[0].level).toBe("info")
+    expect(lines[0].seq).toBeGreaterThan(0)
     expect(typeof lines[0].ts).toBe("number")
   })
 
@@ -26,6 +28,17 @@ describe("logger ring buffer", () => {
     expect(lines).toHaveLength(2000)
     expect(lines[0].msg).toBe("m100")
     expect(lines[1999].msg).toBe("m2099")
+    expect(lines[1999].seq).toBe(lines[0].seq + 1999)
+  })
+
+  it("seq 进程内单调递增,clear 不重置", () => {
+    logger.log("info", "a")
+    const first = logger.tail()[0].seq
+    logger.log("info", "b")
+    expect(logger.tail()[1].seq).toBe(first + 1)
+    logger.clear()
+    logger.log("info", "c")
+    expect(logger.tail()[0].seq).toBe(first + 2)
   })
 
   it("同内容不合并:逐条 append 且时间线单调不减", () => {
@@ -76,6 +89,7 @@ describe("logger ring buffer", () => {
 
   it("consoleLine 优先 raw 首行", () => {
     const line = consoleLine({
+      seq: 1,
       ts: 0,
       level: "error",
       msg: "LLM 归类输出解析失败",
@@ -111,6 +125,58 @@ describe("logger ring buffer", () => {
     expect(out.every((l) => !l.includes("×"))).toBe(true)
     // 清理,避免污染其它用例的 origConsole
     logger.setOrigConsole(null)
+  })
+})
+
+describe("presentLogEntry", () => {
+  it("raw 与 msg 相同时去掉 raw,不同则保留", () => {
+    expect(
+      presentLogEntry({
+        seq: 1,
+        ts: 0,
+        level: "error",
+        msg: "hello",
+        raw: "hello",
+      }).raw
+    ).toBeUndefined()
+    expect(
+      presentLogEntry({
+        seq: 1,
+        ts: 0,
+        level: "warn",
+        msg: "short",
+        raw: "longer raw",
+      }).raw
+    ).toBe("longer raw")
+  })
+
+  it("再脱敏并截断,seq 原样保留", () => {
+    const out = presentLogEntry({
+      seq: 9,
+      ts: 1,
+      level: "error",
+      msg: "m".repeat(MAX_LOG_MESSAGE_CHARS + 100),
+      scope: "s".repeat(MAX_LOG_CONTEXT_CHARS + 100),
+      chatId: "c".repeat(MAX_LOG_CONTEXT_CHARS + 100),
+      sessionKey: "k".repeat(MAX_LOG_CONTEXT_CHARS + 100),
+      raw: "r".repeat(MAX_LOG_RAW_CHARS + 100),
+    })
+    expect(out.seq).toBe(9)
+    expect(out.msg).toHaveLength(MAX_LOG_MESSAGE_CHARS)
+    expect(out.raw).toHaveLength(MAX_LOG_RAW_CHARS)
+    expect(out.scope).toHaveLength(MAX_LOG_CONTEXT_CHARS)
+    expect(out.chatId).toHaveLength(MAX_LOG_CONTEXT_CHARS)
+    expect(out.sessionKey).toHaveLength(MAX_LOG_CONTEXT_CHARS)
+    expect(out.msg.endsWith("…")).toBe(true)
+    const secret = presentLogEntry({
+      seq: 2,
+      ts: 0,
+      level: "info",
+      msg: "token=abc-secret",
+      raw: "token=abc-secret",
+    })
+    expect(secret.msg).not.toContain("abc-secret")
+    expect(secret.raw).toBeUndefined()
   })
 })
 

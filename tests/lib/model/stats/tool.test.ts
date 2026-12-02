@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
+import { liveHub } from "@/lib/core/live/hub"
 import {
   toolStats,
   kbCoverage,
@@ -107,11 +108,13 @@ describe("shortToolName", () => {
 })
 
 describe("bindToolStatsPersistence", () => {
-  it("把整 run 的行交给 repo", () => {
+  it("把整 run 的行交给 repo,只通知 usage", () => {
+    const notify = vi.spyOn(liveHub, "notify").mockImplementation(() => {})
     const addToolStatsDaily = vi.fn()
     const unbind = bindToolStatsPersistence({ addToolStatsDaily } as never)
     toolStats.recordRun("agent", { [KB]: 2 })
     expect(addToolStatsDaily).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith("usage")
     const [, site, rows] = addToolStatsDaily.mock.calls[0]
     expect(site).toBe("agent")
     expect(rows).toEqual([
@@ -121,6 +124,7 @@ describe("bindToolStatsPersistence", () => {
     unbind()
     toolStats.recordRun("agent", { [KB]: 1 })
     expect(addToolStatsDaily).toHaveBeenCalledTimes(1)
+    notify.mockRestore()
   })
 
   it("持久化抛错不冒泡,内存计数照常", () => {

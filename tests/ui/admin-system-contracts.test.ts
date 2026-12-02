@@ -69,7 +69,7 @@ describe("admin system page contracts", () => {
 
     expect(sidebar).toContain('href: "/admin/audit"')
     expect(audit).toContain(
-      'usePolling<AuditData>(\n    "/api/audit",\n    30_000'
+      'useLiveQuery<AuditData>(\n    "/api/audit",\n    AUDIT_TOPICS'
     )
     expect(audit).toContain("<DataState")
     expect(audit).toContain("<TableShell")

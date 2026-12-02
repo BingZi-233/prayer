@@ -9,7 +9,8 @@ import { PageHeader } from "@/components/admin/page-header"
 import { PageShell } from "@/components/admin/page-shell"
 import { MetricRows } from "@/components/admin/stat"
 import { TableShell } from "@/components/admin/table-shell"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -21,6 +22,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Spinner } from "@/components/ui/spinner"
+
+const AUDIT_TOPICS: readonly LiveTopic[] = ["audit"]
 
 type AuditResult = "started" | "accepted" | "rejected" | "failed" | "partial"
 
@@ -140,9 +143,9 @@ function AuditTable({
 }
 
 export default function AuditPage() {
-  const { data, error, loading, refresh } = usePolling<AuditData>(
+  const { data, error, loading, refresh } = useLiveQuery<AuditData>(
     "/api/audit",
-    30_000
+    AUDIT_TOPICS
   )
   const [refreshing, setRefreshing] = useState(false)
   const completed = data?.recent.filter((event) => event.result !== "started")
