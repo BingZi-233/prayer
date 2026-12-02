@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
+import { z } from "zod"
 import { proxy } from "@/proxy"
 import {
   contentLengthExceeds,
@@ -8,6 +9,7 @@ import {
   MAX_REQUEST_BODY_BYTES,
   readEmptyBody,
   readJsonBody,
+  readJsonSchema,
   REQUEST_BODY_PRESENT,
   REQUEST_BODY_TOO_LARGE,
 } from "@/lib/core/http-security"
@@ -87,6 +89,52 @@ describe("HTTP security boundaries", () => {
       message: "该接口不接受请求体",
     })
     expect(emptyBodyFailure(null)).toBeNull()
+  })
+
+  const nameSchema = z.object({ name: z.string() })
+
+  it("readJsonSchema 超限返回 413", async () => {
+    const oversized = new Request("http://localhost/api/config", {
+      method: "POST",
+      headers: { "content-length": String(MAX_REQUEST_BODY_BYTES + 1) },
+      body: "{}",
+    })
+    const result = await readJsonSchema(oversized, nameSchema)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.response.status).toBe(413)
+    expect(await result.response.json()).toEqual({
+      ok: false,
+      error: "请求体过大",
+    })
+  })
+
+  it("readJsonSchema schema 不过返回 400", async () => {
+    const invalid = new Request("http://localhost/api/config", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: 1 }),
+    })
+    const result = await readJsonSchema(invalid, nameSchema)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.response.status).toBe(400)
+    expect(await result.response.json()).toEqual({
+      ok: false,
+      error: "参数非法",
+    })
+  })
+
+  it("readJsonSchema 通过返回 data", async () => {
+    const valid = new Request("http://localhost/api/config", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "ok" }),
+    })
+    await expect(readJsonSchema(valid, nameSchema)).resolves.toEqual({
+      ok: true,
+      data: { name: "ok" },
+    })
   })
 
   it("fails closed for malformed or oversized advertised empty bodies", async () => {

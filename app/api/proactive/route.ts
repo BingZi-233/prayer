@@ -8,7 +8,7 @@ import {
 } from "@/lib/core/chat/enabled-chats"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import type { ChannelId } from "@/lib/core/chat/types"
-import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
+import { readJsonSchema } from "@/lib/core/http-security"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
 
 // 主动回复专页:节奏配置 + 每群(游标/滞后/主动回复数) + 最近插话列表
@@ -112,12 +112,8 @@ const patchSchema = z.object({
 // 质检:标主动回复为恰当 / 不当
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
   try {
-    const body = await readJsonBody(req)
-    if (body === REQUEST_BODY_TOO_LARGE)
-      return NextResponse.json(fail("请求体过大"), { status: 413 })
-    const parsed = patchSchema.safeParse(body)
-    if (!parsed.success)
-      return NextResponse.json(fail("参数非法"), { status: 400 })
+    const parsed = await readJsonSchema(req, patchSchema)
+    if (!parsed.ok) return parsed.response
     const { repo } = getAppContext()
     return withAdminMutationAudit(
       repo,

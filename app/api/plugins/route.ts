@@ -17,7 +17,7 @@ import {
   type PluginRollback,
 } from "@/lib/model/plugins/manager"
 import { ok, fail, safeApiError } from "@/lib/core/api"
-import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
+import { readJsonSchema } from "@/lib/core/http-security"
 import { redactSensitive } from "@/lib/core/log-context"
 import { logger } from "@/lib/core/logger"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
@@ -106,12 +106,8 @@ const postSchema = z.object({
 })
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const body = await readJsonBody(req)
-  if (body === REQUEST_BODY_TOO_LARGE)
-    return NextResponse.json(fail("请求体过大"), { status: 413 })
-  const parsed = postSchema.safeParse(body)
-  if (!parsed.success)
-    return NextResponse.json(fail("参数非法"), { status: 400 })
+  const parsed = await readJsonSchema(req, postSchema)
+  if (!parsed.ok) return parsed.response
   const { repoOrPath, marketplaceName, pluginName } = parsed.data
   if (!isValidPluginRef(pluginName) || !isValidPluginRef(marketplaceName))
     return NextResponse.json(fail("插件或 marketplace 名称非法"), {

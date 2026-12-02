@@ -9,7 +9,7 @@ import {
   INTERNAL_FAULT_REASONS,
   MAX_PROMOTE_ATTEMPTS,
 } from "@/lib/knowledge/reflection/promote-failure"
-import { readJsonBody, REQUEST_BODY_TOO_LARGE } from "@/lib/core/http-security"
+import { readJsonSchema } from "@/lib/core/http-security"
 import { withKbMutationLock } from "@/lib/knowledge/mutation-lock"
 import { emitErrorSafely } from "@/lib/core/bus"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
@@ -222,33 +222,12 @@ async function runBatchReview(
   })
 }
 
-async function parseBatchBody(
-  req: NextRequest
-): Promise<
-  | { ok: true; ids: number[]; action: "approve" | "reject" }
-  | { ok: false; response: NextResponse }
-> {
-  const body = await readJsonBody(req)
-  if (body === REQUEST_BODY_TOO_LARGE)
-    return {
-      ok: false,
-      response: NextResponse.json(fail("请求体过大"), { status: 413 }),
-    }
-  const parsed = batchPatchSchema.safeParse(body)
-  if (!parsed.success)
-    return {
-      ok: false,
-      response: NextResponse.json(fail("参数非法"), { status: 400 }),
-    }
-  return { ok: true, ids: parsed.data.ids, action: parsed.data.action }
-}
-
 // 批量审核别名:保留 PATCH 资源语义的同时,为客户端提供明确的批量入口。
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const parsed = await parseBatchBody(req)
+    const parsed = await readJsonSchema(req, batchPatchSchema)
     if (!parsed.ok) return parsed.response
-    return await runBatchReview(parsed.ids, parsed.action, "POST")
+    return await runBatchReview(parsed.data.ids, parsed.data.action, "POST")
   } catch (err) {
     return reflectionMutationFailure(err, "reflection-review")
   }
@@ -257,12 +236,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 // 驳回 / 恢复入库 / 升格为正式 FAQ 文档(新沉淀默认 pending,approve 后才进检索)
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
   try {
-    const body = await readJsonBody(req)
-    if (body === REQUEST_BODY_TOO_LARGE)
-      return NextResponse.json(fail("请求体过大"), { status: 413 })
-    const parsed = patchSchema.safeParse(body)
-    if (!parsed.success)
-      return NextResponse.json(fail("参数非法"), { status: 400 })
+    const parsed = await readJsonSchema(req, patchSchema)
+    if (!parsed.ok) return parsed.response
     if ("ids" in parsed.data)
       return await runBatchReview(parsed.data.ids, parsed.data.action, "PATCH")
 
