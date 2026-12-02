@@ -34,7 +34,7 @@ function captureQuery(text = '{"ok":true}') {
 }
 
 describe("runModelTask", () => {
-  it("骨架:noTool + thinking disabled + maxTurns 2,不强加 schema/abort", async () => {
+  it("骨架:noTool + thinking disabled + maxTurns 2,不强加 schema", async () => {
     const cap = captureQuery()
     const r = await runModelTask({
       site: "intent",
@@ -55,11 +55,11 @@ describe("runModelTask", () => {
     expect(o.thinking).toEqual({ type: "disabled" })
     expect(o.maxTurns).toBe(2)
     expect(o.outputFormat).toBeUndefined()
-    expect(o.abortController).toBeUndefined()
+    expect(o.abortController).toBeInstanceOf(AbortController)
     expect(cap.seen?.prompt).toBe("hello")
   })
 
-  it("透传 outputFormat 与 abortController,不默认 abort", async () => {
+  it("透传 outputFormat 与调用方 abortController,不另建", async () => {
     const cap = captureQuery()
     const abortController = new AbortController()
     const outputFormat = { type: "json_schema", schema: { type: "object" } }
@@ -75,7 +75,37 @@ describe("runModelTask", () => {
     const o = cap.seen?.options as Record<string, unknown>
     expect(o.outputFormat).toEqual(outputFormat)
     expect(o.abortController).toBe(abortController)
-    expect(abortController.signal.aborted).toBe(false)
+  })
+
+  it("未传入 controller 时内部自建,正常结算后 abort", async () => {
+    const cap = captureQuery()
+    await runModelTask({
+      site: "intent",
+      systemPrompt: "s",
+      prompt: "p",
+      timeoutMs: 1_000,
+      queryFn: cap.queryFn,
+    })
+    const ac = (cap.seen?.options as { abortController?: AbortController })
+      .abortController
+    expect(ac).toBeInstanceOf(AbortController)
+    expect(ac!.signal.aborted).toBe(true)
+  })
+
+  it("调用方传入的 controller 在结算后也同样被 abort", async () => {
+    const cap = captureQuery()
+    const abortController = new AbortController()
+    await runModelTask({
+      site: "topic",
+      systemPrompt: "s",
+      prompt: "p",
+      timeoutMs: 1_000,
+      queryFn: cap.queryFn,
+      abortController,
+    })
+    const o = cap.seen?.options as { abortController?: AbortController }
+    expect(o.abortController).toBe(abortController)
+    expect(abortController.signal.aborted).toBe(true)
   })
 
   it("默认 canUseTool:StructuredOutput allow,其它 deny", async () => {
@@ -127,11 +157,15 @@ describe("runModelTask", () => {
     })
   })
 
-  it("挂起的 queryFn 超时拒绝,不 abort", async () => {
-    const queryFn = (() =>
-      (async function* () {
+  it("挂起的 queryFn 超时拒绝,并 abort 以取消遗留 SDK 请求", async () => {
+    let seenAc: AbortController | undefined
+    const queryFn = ((args: QueryParams) => {
+      seenAc = (args.options as { abortController?: AbortController })
+        ?.abortController
+      return (async function* () {
         await new Promise(() => {})
-      })()) as unknown as QueryFn
+      })()
+    }) as QueryFn
     const t0 = Date.now()
     await expect(
       runModelTask({
@@ -143,6 +177,8 @@ describe("runModelTask", () => {
       })
     ).rejects.toThrow(/^超时\(/)
     expect(Date.now() - t0).toBeLessThan(5_000)
+    expect(seenAc).toBeInstanceOf(AbortController)
+    expect(seenAc!.signal.aborted).toBe(true)
   })
 
   it("timeoutMs<=0 关闭超时:挂起任务不会因封装而拒绝", async () => {
