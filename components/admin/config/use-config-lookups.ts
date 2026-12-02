@@ -41,9 +41,12 @@ export function useConfigLookups(cfg: Cfg | null) {
           channel?: string
           chatId?: string
           name?: string
+          chatName?: string
         }[]) {
           if (!row.channel || row.chatId == null) continue
-          map[`${row.channel}:${row.chatId}`] = String(row.name ?? row.chatId)
+          map[`${row.channel}:${row.chatId}`] = String(
+            row.chatName ?? row.name ?? row.chatId
+          )
         }
         setChatNames(map)
       })

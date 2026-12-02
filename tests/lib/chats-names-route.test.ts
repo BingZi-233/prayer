@@ -34,7 +34,13 @@ function makeCache(
       chatId: string
       chatName: string
     }[]
-    getGroupsList?: () => { groupId: number; groupName: string }[] | undefined
+    getGroupsList?: () =>
+      | {
+          channel: "qq" | "tg"
+          chatId: string
+          chatName: string
+        }[]
+      | undefined
     setGroupsList?: ReturnType<typeof vi.fn>
     getChatName?: (channel: string, chatId: string) => string | undefined
     setChatName?: ReturnType<typeof vi.fn>
@@ -92,7 +98,7 @@ describe("GET /api/chats/names", () => {
       { channel: "tg", chatId: "-100", name: "TG群" },
     ])
     expect(setGroupsList).toHaveBeenCalledWith([
-      { groupId: 111, groupName: "群甲" },
+      { channel: "qq", chatId: "111", chatName: "群甲" },
     ])
     expect(
       body.data.every((r: { groupId?: unknown }) => r.groupId == null)
@@ -102,7 +108,7 @@ describe("GET /api/chats/names", () => {
   it("QQ 群列表缓存命中则不再 listChats", async () => {
     getNameCacheMock.mockReturnValue(
       makeCache({
-        getGroupsList: () => [{ groupId: 1, groupName: "甲" }],
+        getGroupsList: () => [{ channel: "qq", chatId: "1", chatName: "甲" }],
       })
     )
     const getGroups = vi.fn().mockResolvedValue(undefined)

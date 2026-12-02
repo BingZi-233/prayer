@@ -2,6 +2,7 @@ import Database from "better-sqlite3"
 import * as sqliteVec from "sqlite-vec"
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  CURRENT_SCHEMA_VERSION,
   MIGRATIONS,
   migrateDatabase,
   readUserVersion,
@@ -71,7 +72,7 @@ describe("迁移 v11:反思升格评审账本", () => {
     expect(columns(db)).not.toContain("review_state")
 
     migrateDatabase(db, 3)
-    expect(readUserVersion(db)).toBe(11)
+    expect(readUserVersion(db)).toBe(CURRENT_SCHEMA_VERSION)
     const state = (id: number) =>
       (
         db
@@ -115,12 +116,12 @@ describe("迁移 v11:反思升格评审账本", () => {
     expect(columns(db).filter((c) => c === "review_state")).toHaveLength(1)
   })
 
-  it("注册表到 v11,且版本连续", () => {
-    expect(MIGRATIONS.at(-1)?.version).toBe(11)
+  it("注册表到当前版本,且版本连续", () => {
+    expect(MIGRATIONS.at(-1)?.version).toBe(CURRENT_SCHEMA_VERSION)
     MIGRATIONS.forEach((m, i) => expect(m.version).toBe(i + 2))
   })
 
-  it("旧程序(注册表截到 v10)打开 v11 库抛错", () => {
+  it("旧程序(注册表截掉最后一档)打开当前库抛错", () => {
     const db = createDb()
     migrateDatabase(db, 3)
     expect(() =>

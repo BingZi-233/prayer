@@ -1,21 +1,30 @@
 import { NextResponse } from "next/server"
 import { getRuntime } from "@/lib/runtime"
 import { ok, fail, safeApiError } from "@/lib/core/api"
-import { getNameCache, type GroupNameRow } from "@/lib/core/chat/name-cache"
+import {
+  getNameCache,
+  qqGroupNameRows,
+  type ChatNameRow,
+} from "@/lib/core/chat/name-cache"
 
-function parseGroups(raw: { id: string; name: string }[]): GroupNameRow[] {
-  return raw
-    .map((g) => {
-      const groupId = Number(g.id)
-      return { groupId, groupName: String(g.name ?? groupId) }
+function parseGroups(raw: { id: string; name: string }[]): ChatNameRow[] {
+  const out: ChatNameRow[] = []
+  for (const g of raw) {
+    const groupId = Number(g.id)
+    if (!Number.isFinite(groupId) || groupId <= 0) continue
+    out.push({
+      channel: "qq",
+      chatId: String(groupId),
+      chatName: String(g.name ?? groupId),
     })
-    .filter((g) => Number.isFinite(g.groupId) && g.groupId > 0)
+  }
+  return out
 }
 
 // 并发冷 miss 共用一次 OneBot 拉取
-let groupsInflight: Promise<GroupNameRow[] | null> | null = null
+let groupsInflight: Promise<ChatNameRow[] | null> | null = null
 
-async function fetchGroupsFresh(): Promise<GroupNameRow[] | null> {
+async function fetchGroupsFresh(): Promise<ChatNameRow[] | null> {
   if (groupsInflight) return groupsInflight
   groupsInflight = (async () => {
     const raw = await getRuntime().getGroups("qq")
@@ -34,7 +43,7 @@ export async function GET(): Promise<NextResponse> {
     const cache = getNameCache()
     const hit = cache.getGroupsList()
     if (hit) {
-      return NextResponse.json(ok(hit))
+      return NextResponse.json(ok(qqGroupNameRows(hit)))
     }
 
     const list = await fetchGroupsFresh()
@@ -43,7 +52,7 @@ export async function GET(): Promise<NextResponse> {
         status: 503,
       })
     }
-    return NextResponse.json(ok(list))
+    return NextResponse.json(ok(qqGroupNameRows(list)))
   } catch (err) {
     return NextResponse.json(fail(safeApiError(err)), { status: 500 })
   }

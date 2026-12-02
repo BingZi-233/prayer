@@ -11,6 +11,7 @@ import {
 import { migrateToVersion9 } from "./v9-outbox.ts"
 import { migrateToVersion10 } from "./v10-audit.ts"
 import { migrateToVersion11, repairVersion11 } from "./v11-review-ledger.ts"
+import { migrateToVersion12, repairVersion12 } from "./v12-name-cache-chat.ts"
 
 /**
  * 新迁移只追加到此表，版本号必须连续递增。
@@ -76,6 +77,12 @@ export const MIGRATIONS: readonly MigrationStep[] = [
     name: "反思升格评审账本",
     up: migrateToVersion11,
     repair: repairVersion11,
+  },
+  {
+    version: 12,
+    name: "群名缓存按通道与文本 chat_id",
+    up: migrateToVersion12,
+    repair: repairVersion12,
   },
 ]
 

@@ -1,31 +1,37 @@
 // 进程级名称缓存:会话名(channel:chatId)与 QQ 用户名分表存放(绝不能混 key)。
 // TTL 24h;命中则 API 层不再打 OneBot。
 // 默认挂 SQLite 持久化(agent.db),进程重启后未过期条目继续命中。
-// 磁盘 INTEGER group_id 仅 store 层兼容读旧快照;内存与 API 以 chat-ref 为准。
+// 磁盘以 name_cache_chat(channel, chat_id TEXT) 为准;INTEGER group_id 双写双读。
 
 import type { ChannelId } from "@/lib/core/chat/types"
 import { canonicalDbPath } from "@/lib/core/db/path"
 import { sharedDb } from "@/lib/core/db/shared"
 import {
   createSqliteNameCachePersistence,
+  type ChatNameRow,
   type GroupNameRow,
   type NameCachePersistence,
   type UserNameRow,
 } from "@/lib/core/chat/name-cache-store"
 
-export type { GroupNameRow, UserNameRow, NameCachePersistence }
+export type { ChatNameRow, GroupNameRow, UserNameRow, NameCachePersistence }
 export const NAME_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 
-/** 通道无关会话显示名 */
-export type ChatNameRow = {
-  channel: ChannelId
-  chatId: string
-  chatName: string
+/** QQ OneBot 群列表的 HTTP 视图。非 QQ 或非正整数 chatId 丢掉。 */
+export function qqGroupNameRows(rows: ChatNameRow[]): GroupNameRow[] {
+  const out: GroupNameRow[] = []
+  for (const r of rows) {
+    if (r.channel !== "qq") continue
+    const groupId = Number(r.chatId)
+    if (!Number.isFinite(groupId) || groupId <= 0) continue
+    out.push({ groupId, groupName: r.chatName })
+  }
+  return out
 }
 
 type ExpEntry = { name: string; exp: number }
 type MembersSnap = { rows: UserNameRow[]; exp: number }
-type GroupsSnap = { rows: GroupNameRow[]; exp: number }
+type GroupsSnap = { rows: ChatNameRow[]; exp: number }
 
 function chatNameKey(channel: ChannelId, chatId: string): string {
   return `${channel}:${chatId}`
@@ -87,7 +93,7 @@ export class NameCache {
       }
       for (const g of snap.chats) {
         if (!this.alive(g.exp)) continue
-        this.putChatName(g.channel, g.chatId, g.name, g.exp)
+        this.putChatName(g.channel, g.chatId, g.chatName, g.exp)
       }
       for (const u of snap.users) {
         if (this.alive(u.exp))
@@ -166,7 +172,7 @@ export class NameCache {
   }
 
   /** 群列表整包命中 → 不再请求 OneBot get_group_list */
-  getGroupsList(): GroupNameRow[] | undefined {
+  getGroupsList(): ChatNameRow[] | undefined {
     const snap = this.groupsSnap
     if (!snap) return undefined
     if (!this.alive(snap.exp)) {
@@ -176,13 +182,12 @@ export class NameCache {
     return snap.rows.map((r) => ({ ...r }))
   }
 
-  setGroupsList(rows: GroupNameRow[], ttlMs = NAME_CACHE_TTL_MS): void {
+  setGroupsList(rows: ChatNameRow[], ttlMs = NAME_CACHE_TTL_MS): void {
     const t = this.now()
     const exp = t + ttlMs
     this.groupsSnap = { rows: rows.map((r) => ({ ...r })), exp }
     for (const r of rows) {
-      // QQ 群列表整包 → channel=qq
-      this.putChatName("qq", String(r.groupId), r.groupName, exp)
+      this.putChatName(r.channel, r.chatId, r.chatName, exp)
     }
     try {
       this.persist?.saveGroupsList(rows, exp, t)

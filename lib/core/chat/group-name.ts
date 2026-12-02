@@ -40,13 +40,16 @@ function ingestNameRows(raw: unknown): ChatNameMap {
       channel?: unknown
       chatId?: unknown
       name?: unknown
+      chatName?: unknown
       groupId?: unknown
       groupName?: unknown
     }
     if (typeof o.channel === "string" && o.chatId != null) {
       const channel = o.channel as ChannelId
       const chatId = String(o.chatId)
-      data[chatNameKey(channel, chatId)] = String(o.name ?? chatId)
+      data[chatNameKey(channel, chatId)] = String(
+        o.chatName ?? o.name ?? chatId
+      )
       continue
     }
     // 旧 {groupId, groupName} 快照：正 QQ、负 TG

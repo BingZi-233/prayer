@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { getAppContext } from "@/lib/core/app-context"
 import { getRuntime } from "@/lib/runtime"
-import { getNameCache, type GroupNameRow } from "@/lib/core/chat/name-cache"
+import { getNameCache, type ChatNameRow } from "@/lib/core/chat/name-cache"
 import { CHANNEL_IDS, type ChannelId } from "@/lib/core/chat/types"
 import { fetchTelegramChatTitle } from "@/lib/channels/tg/resolve-title"
 import { fail, ok, safeApiError } from "@/lib/core/api"
@@ -48,23 +48,22 @@ export async function GET(): Promise<NextResponse> {
         if (!qqList) {
           const chats = await runtime.getGroups("qq")
           if (Array.isArray(chats)) {
-            qqList = chats
-              .map((c) => {
-                const groupId = Number(c.id)
-                return {
-                  groupId,
-                  groupName: String(c.name ?? c.id),
-                }
+            const rows: ChatNameRow[] = []
+            for (const c of chats) {
+              const groupId = Number(c.id)
+              if (!Number.isFinite(groupId) || groupId <= 0) continue
+              rows.push({
+                channel: "qq",
+                chatId: String(groupId),
+                chatName: String(c.name ?? c.id),
               })
-              .filter(
-                (g): g is GroupNameRow =>
-                  Number.isFinite(g.groupId) && g.groupId > 0
-              )
+            }
+            qqList = rows
             cache.setGroupsList(qqList)
           }
         }
         if (qqList) {
-          for (const g of qqList) add("qq", String(g.groupId), g.groupName)
+          for (const g of qqList) add(g.channel, g.chatId, g.chatName)
         }
         continue
       }
