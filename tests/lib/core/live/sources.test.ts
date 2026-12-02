@@ -4,6 +4,7 @@ import { logger } from "@/lib/core/logger"
 import { liveHub } from "@/lib/core/live/hub"
 import { BUS_TOPICS, bindLiveSources } from "@/lib/core/live/sources"
 import type { EventMap } from "@/lib/core/chat/events"
+import { registerErrorHandler } from "@/lib/conversation/error-handler"
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -42,7 +43,7 @@ describe("BUS_TOPICS", () => {
       "overview",
     ])
     expect(BUS_TOPICS["handoff.resumed"]).toEqual([...MESSAGE_FLOW, "overview"])
-    expect(BUS_TOPICS["error.occurred"]).toEqual(["status", "overview", "logs"])
+    expect(BUS_TOPICS["error.occurred"]).toEqual(["status", "overview"])
     expect(BUS_TOPICS["resolution.recorded"]).toEqual([
       ...MESSAGE_FLOW,
       "overview",
@@ -86,5 +87,31 @@ describe("bindLiveSources", () => {
     expect(
       (enqueue.mock.calls[0]?.[1] as { raw?: string } | undefined)?.raw
     ).toBeUndefined()
+  })
+
+  it("error.occurred 不 invalidate logs:错误行由 error-handler 写入 logger 后 append", () => {
+    const notify = vi.spyOn(liveHub, "notify").mockImplementation(() => {})
+    const enqueue = vi.spyOn(liveHub, "enqueue").mockImplementation(() => {})
+    bindLiveSources()
+    const stop = registerErrorHandler()
+    notify.mockClear()
+    enqueue.mockClear()
+    try {
+      bus.emit("error.occurred", {
+        scope: "test",
+        err: "boom",
+        userVisible: false,
+      })
+      expect(notify).toHaveBeenCalledWith("status", "overview")
+      for (const call of notify.mock.calls) {
+        expect(call).not.toContain("logs")
+      }
+      expect(enqueue).toHaveBeenCalledWith(
+        "logs",
+        expect.objectContaining({ msg: "boom", scope: "test" })
+      )
+    } finally {
+      stop()
+    }
   })
 })

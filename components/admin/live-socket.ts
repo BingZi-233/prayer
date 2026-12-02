@@ -11,7 +11,8 @@ import {
  * 每个标签页一条共享的 /api/live 连接(模块单例,按订阅引用计数)。
  * status/logs 推数据,其余主题推失效;订阅方自己消化。
  * 每次(重)连成功都通知全部订阅方:断线期间错过的变更靠这次补齐
- * (status 等服务端快照,logs 与其它主题 HTTP 重取)。
+ * (客户端一律 HTTP 重取;有 provider 的主题服务端同时可能推快照,
+ * 先后竞争由代际丢弃过期 HTTP)。
  */
 export type LiveSocketEvent = { type: "reconnect" } | LiveMessage
 

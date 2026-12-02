@@ -68,6 +68,7 @@
     "@types/ws": "^8.18.1",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.4.6",
+    "jsdom": "^31.0.1",
     "pm2": "^7.1.1",
     "prettier": "^3.9.6",
     "prettier-plugin-tailwindcss": "^0.8.1",

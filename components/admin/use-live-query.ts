@@ -10,7 +10,10 @@ import type { LiveTopic } from "@/lib/core/live/topics"
 import { subscribeLive } from "./live-socket"
 
 export type UseLiveQueryOptions<T> = {
-  /** 接受 type:data 快照并直接 set;重连等服务端快照,不再为此 HTTP。status/overview/usage 使用。 */
+  /**
+   * 接受 type:data 快照并直接 set。status/overview/usage 使用。
+   * 重连一律 HTTP 重取;与快照的先后靠代际丢弃过期响应。
+   */
   acceptData?: boolean
   /**
    * 接受 type:append 增量。HTTP 整份到达时以该响应为基线再合并
@@ -129,8 +132,14 @@ export function useLiveQuery<T>(
   useEffect(() => {
     active.current = true
     urlRef.current = url
-    dirty.current = false
     stale.current = false
+    // 有在途请求时不能先清 dirty 再 refresh:refresh 会直接返回旧 inFlight,
+    // 旧请求落地后因 url 已变被丢弃,新 url 再也没人发。记 dirty 让 finally 补发。
+    if (inFlight.current) {
+      dirty.current = true
+    } else {
+      dirty.current = false
+    }
     void refresh()
     return () => {
       active.current = false
@@ -161,10 +170,6 @@ export function useLiveQuery<T>(
         setError(null)
         setUpdatedAt(Date.now())
         setLoading(false)
-        return
-      }
-      if (event.type === "reconnect" && opts.acceptData) {
-        // 有 provider 的主题:等服务端给该连接推快照,不 HTTP
         return
       }
       invalidateRef.current()

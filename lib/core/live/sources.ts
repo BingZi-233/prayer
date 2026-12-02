@@ -12,6 +12,8 @@ import type { LiveTopic } from "./topics"
  *
  * overview 只跟会改其字段的事件:
  * - resolutionCounts ← resolution.recorded;error.occurred 旁路落库 error/operational_error
+ *   (错误日志行由 logger.onEntry → enqueue("logs") 覆盖,不再映射 logs,
+ *   避免无增量缓冲时整页 invalidate 重拉 2000 条)
  * - humanSessions ← handoff.requested / handoff.resumed
  * - outbox.statusCounts ← action.send 入队、delivery.recorded 送达/失败
  *   (delivery.recorded 还会把 proactiveBad 计为 sent)
@@ -32,7 +34,7 @@ export const BUS_TOPICS: Record<keyof EventMap, LiveTopic[]> = {
   "action.send": MESSAGE_FLOW_OVERVIEW,
   "delivery.planned": MESSAGE_FLOW,
   "delivery.recorded": MESSAGE_FLOW_OVERVIEW,
-  "error.occurred": ["status", "overview", "logs"],
+  "error.occurred": ["status", "overview"],
   "handoff.requested": MESSAGE_FLOW_OVERVIEW,
   "handoff.resumed": MESSAGE_FLOW_OVERVIEW,
   "resolution.recorded": [...MESSAGE_FLOW_OVERVIEW, "usage", "ranking"],

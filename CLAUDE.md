@@ -27,7 +27,7 @@ GitHub Actions 在 PR 与 main 推送时运行 `pnpm check` 和生产构建。�
 - **生产严禁 dev 模式(`pnpm dev`)。** claude-agent-sdk 要在真实 Node runtime 调本地 `claude` 二进制,只有 `pnpm build && pnpm start` 才对;dev 的 HMR websocket 跨 LAN 不稳会挂骨架屏。不支持 edge/serverless/Vercel 部署。
 - **启动链路 = `server.ts`(custom server)→ Next → `instrumentation.ts`。** `server.ts` 用 Node 24 原生类型剥离直跑(只许可擦除 TS 语法,本地 import 带 `.ts` 扩展),承接 `/api/live` WS 升级,其余升级交 Next(dev HMR)。`instrumentation.ts` 仅在 Node runtime 跑,负责接 DB、config-store、runtime 并拉起 OneBot agent + 后台循环 + WS。管住那一个 node 进程就管住了整个 agent。
 - **管理后台实时刷新走 WS 推送,不轮询。** `status`/`overview`/`usage` 经 `/api/live` 直推快照,`logs` 推增量,其余主题仍推失效,客户端 `useLiveQuery` 收到失效后重取 HTTP。`liveHub.notify(topic)` 收集变更,300ms 合并 + 广播间隔 ≥5s;有 provider 的主题在 flush 时算一次快照推给所有连接,新连接立即推一份。新增写入点若影响后台展示,记得 `liveHub.notify` 对应主题(bus 事件已在 `sources.ts` 统一映射);反代须透传 `Upgrade`/`Connection` 头。
-- pm2 用 fork 单实例,**不能 cluster**（native better-sqlite3 + 单条 WS 长连接）。`pm:enable/disable` 是 Linux/systemd+sudo,macOS 开发机上不适用。pm2 直接 exec `node_modules/next/dist/bin/next`（绕开 pnpm 子进程）,max_memory_restart 1G,需 pm2-logrotate。
+- pm2 用 fork 单实例,**不能 cluster**（native better-sqlite3 + 单条 WS 长连接）。`pm:enable/disable` 是 Linux/systemd+sudo,macOS 开发机上不适用。pm2 用 node 直跑 `server.ts`（显式 interpreter: node,无 pnpm 子进程,停止时能精确杀到 node）,max_memory_restart 1G,需 pm2-logrotate。
 - 开发跳过 agent 启动：设 `PRAYER_SKIP_RUNTIME_BOOT=1`（仅 development 生效,由 `instrumentation.ts` 的 shouldBootRuntime 判定,见 instrumentation.ts:6）。
 
 ## 代码约定
