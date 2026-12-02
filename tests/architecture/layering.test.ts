@@ -125,6 +125,7 @@ const RETIRED_PREFIXES: string[] = [
   "lib/transcript.ts",
   "lib/core/db/migrations/schema.ts",
   "lib/core/db/retention.ts",
+  "lib/runtime/serial-queue.ts",
 ]
 
 /**
