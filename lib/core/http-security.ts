@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server"
-import { fail } from "./api"
+// 本文件在 custom server 入口图里（server.ts → live/upgrade.ts），由 Node 原生 ESM
+// 加载。相对路径导入必须带 .ts 扩展名；next/server 只能 type-only import。
+import type { NextResponse } from "next/server"
 
 /** Shared request-boundary guards for the admin HTTP surface. */
 
@@ -147,6 +148,10 @@ export function emptyBodyFailure(
     : { status: 400, message: "该接口不接受请求体" }
 }
 
+function jsonFail(error: string, status: number): NextResponse {
+  return Response.json({ ok: false, error }, { status }) as NextResponse
+}
+
 /** 有 JSON 体的路由：有界读取 + schema 校验，失败时给出与原先逐字相同的 413/400。 */
 export async function readJsonSchema<T>(
   request: Request,
@@ -159,16 +164,10 @@ export async function readJsonSchema<T>(
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
   const body = await readJsonBody(request)
   if (body === REQUEST_BODY_TOO_LARGE)
-    return {
-      ok: false,
-      response: NextResponse.json(fail("请求体过大"), { status: 413 }),
-    }
+    return { ok: false, response: jsonFail("请求体过大", 413) }
   const parsed = schema.safeParse(body)
   if (!parsed.success)
-    return {
-      ok: false,
-      response: NextResponse.json(fail(invalidMessage), { status: 400 }),
-    }
+    return { ok: false, response: jsonFail(invalidMessage, 400) }
   return { ok: true, data: parsed.data }
 }
 

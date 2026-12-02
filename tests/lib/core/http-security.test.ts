@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 import { describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { z } from "zod"
@@ -247,5 +250,23 @@ describe("admin proxy guards", () => {
     )
     expect(response.headers.get("x-middleware-next")).toBe("1")
     vi.unstubAllEnvs()
+  })
+})
+
+const execFileAsync = promisify(execFile)
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url))
+
+describe("custom server Node 原生加载", () => {
+  it("upgrade.ts 入口图不依赖 next/server 运行时模块", async () => {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'import { isLiveUpgradePath } from "./lib/core/live/upgrade.ts"\nconsole.log(isLiveUpgradePath("/api/live") ? "boot-ok" : "bad")',
+      ],
+      { cwd: repoRoot, timeout: 20_000 }
+    )
+    expect(stdout).toContain("boot-ok")
   })
 })
