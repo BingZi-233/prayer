@@ -509,7 +509,6 @@ async function runPromoteUnlocked(
         )
         .join("\n")
       const prompt = `<AUTHORITATIVE_DOCS_JSONL>\n${baseBlock}\n</AUTHORITATIVE_DOCS_JSONL>\n\n<CANDIDATE_REFLECTIONS_JSONL>\n${candBlock}\n</CANDIDATE_REFLECTIONS_JSONL>\n\n任务:按系统规则逐条决策并返回结构化结果。`
-      const controller = new AbortController()
       const { text: out, structuredOutput } = await runModelTask({
         site: "promote",
         systemPrompt: PROMOTE_SYSTEM,
@@ -520,8 +519,7 @@ async function runPromoteUnlocked(
           type: "json_schema",
           schema: PROMOTE_OUTPUT_SCHEMA,
         },
-        abortController: controller,
-      }).finally(() => controller.abort())
+      })
       const decisions = decisionsFromPayload(structuredOutput, out)
       if (!decisions) {
         logger.log(

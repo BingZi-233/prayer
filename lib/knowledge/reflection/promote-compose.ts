@@ -433,7 +433,6 @@ export async function composePromotion(
     `任务:按系统规则为这条反思选择归属并成文,返回结构化结果。`
 
   const draft = async (prompt: string): Promise<ComposeDraft> => {
-    const abortController = new AbortController()
     const { text: out, structuredOutput } = await runModelTask({
       site: "promote-compose",
       systemPrompt: COMPOSE_SYSTEM,
@@ -444,8 +443,7 @@ export async function composePromotion(
         type: "json_schema",
         schema: COMPOSE_OUTPUT_SCHEMA,
       },
-      abortController,
-    }).finally(() => abortController.abort())
+    })
 
     const picked = pickObjectFieldDual(structuredOutput, out, [
       "target",
@@ -491,7 +489,6 @@ export async function composePromotion(
   if (!result.ok) return { ok: false, reason: result.reason }
   const { unit, target, rendered } = result
 
-  const verificationController = new AbortController()
   const verification = await runModelTask({
     site: "promote-compose",
     systemPrompt: SOURCE_SUPPORT_SYSTEM,
@@ -507,8 +504,7 @@ export async function composePromotion(
     timeoutMs: deps.queryTimeoutMs,
     queryFn: deps.queryFn,
     outputFormat: { type: "json_schema", schema: SOURCE_SUPPORT_SCHEMA },
-    abortController: verificationController,
-  }).finally(() => verificationController.abort())
+  })
   const support = pickObjectFieldDual(
     verification.structuredOutput,
     verification.text,
