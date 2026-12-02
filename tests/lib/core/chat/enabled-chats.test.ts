@@ -4,6 +4,9 @@ import {
   listEnabledChats,
   isChatEnabled,
   policyKey,
+  legacyPolicyKeyToClear,
+  canonicalizePolicyKey,
+  parsePolicyKey,
   getGroupPolicy,
   resolveAdminSurface,
   isAdminSurface,
@@ -200,5 +203,43 @@ describe("getGroupPolicy", () => {
 
   it("无策略 → undefined", () => {
     expect(getGroupPolicy(baseCfg(), "qq", "1")).toBeUndefined()
+  })
+})
+
+describe("legacyPolicyKeyToClear", () => {
+  it("QQ 非空 chatId 返回裸键", () => {
+    expect(legacyPolicyKeyToClear("qq", "100")).toBe("100")
+  })
+
+  it("QQ 空 chatId / Telegram 不返回裸键", () => {
+    expect(legacyPolicyKeyToClear("qq", "")).toBeNull()
+    expect(legacyPolicyKeyToClear("tg", "-1001234")).toBeNull()
+    expect(legacyPolicyKeyToClear("tg", "100")).toBeNull()
+  })
+})
+
+describe("canonicalizePolicyKey", () => {
+  it("含冒号原样保留", () => {
+    expect(canonicalizePolicyKey("qq:100")).toBe("qq:100")
+    expect(canonicalizePolicyKey("tg:-1001234")).toBe("tg:-1001234")
+  })
+
+  it("纯数字裸键归为 qq", () => {
+    expect(canonicalizePolicyKey("100")).toBe("qq:100")
+  })
+
+  it("Telegram 负数裸键丢弃", () => {
+    expect(canonicalizePolicyKey("-1001234")).toBeNull()
+  })
+})
+
+describe("parsePolicyKey", () => {
+  it("按第一个冒号切分（下标须 > 0）", () => {
+    expect(parsePolicyKey("qq:100")).toEqual({ channel: "qq", chatId: "100" })
+    expect(parsePolicyKey("tg:-1001234")).toEqual({
+      channel: "tg",
+      chatId: "-1001234",
+    })
+    expect(parsePolicyKey("100")).toEqual({ channel: "qq", chatId: "100" })
   })
 })

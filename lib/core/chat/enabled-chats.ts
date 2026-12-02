@@ -9,6 +9,44 @@ export function policyKey(channel: ChannelId, chatId: string): string {
   return makeChatRef(channel, chatId)
 }
 
+/**
+ * 写群策略时要一并清掉的历史裸键。
+ * 仅 QQ 且 chatId 非空（与读路径一样不校验是否数字）。
+ */
+export function legacyPolicyKeyToClear(
+  channel: ChannelId,
+  chatId: string
+): string | null {
+  if (channel === "qq" && chatId) return chatId
+  return null
+}
+
+/**
+ * 把存量 groupPolicies 键收成列表用的 key。
+ * 含 ":" 原样保留；否则仅纯数字 `/^\d+$/` 视为 QQ 裸群号；
+ * 负数及其它裸键丢弃（列表比读/写更严，保持原行为）。
+ */
+export function canonicalizePolicyKey(key: string): string | null {
+  if (key.includes(":")) return key
+  if (/^\d+$/.test(key)) return policyKey("qq", key)
+  return null
+}
+
+/**
+ * 把列表里的策略/活动键拆成 channel+chatId。
+ * 第一个冒号下标 > 0 才切分；否则整段当 QQ。
+ */
+export function parsePolicyKey(key: string): {
+  channel: ChannelId
+  chatId: string
+} {
+  const i = key.indexOf(":")
+  return {
+    channel: (i > 0 ? key.slice(0, i) : "qq") as ChannelId,
+    chatId: i > 0 ? key.slice(i + 1) : key,
+  }
+}
+
 /** 生效会话配置源（仅 chat-ref 列表） */
 export interface EnablementConfig {
   enabledChats?: ChatRef[]

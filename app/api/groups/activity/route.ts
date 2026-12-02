@@ -2,11 +2,12 @@ import { NextResponse } from "next/server"
 import { getAppContext } from "@/lib/core/app-context"
 import type { GroupPolicy } from "@/lib/core/config-store"
 import {
+  canonicalizePolicyKey,
   getGroupPolicy,
   listEnabledChats,
+  parsePolicyKey,
   policyKey,
 } from "@/lib/core/chat/enabled-chats"
-import type { ChannelId } from "@/lib/core/chat/types"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import { buildGroupChatStats } from "@/lib/knowledge/reflection/stats"
 
@@ -35,19 +36,13 @@ export async function GET(): Promise<NextResponse> {
     ])
     if (adminKey) ids.add(adminKey)
     for (const k of policyKeys) {
-      if (k.includes(":")) {
-        ids.add(k)
-      } else if (/^\d+$/.test(k)) {
-        // 旧裸群号 → qq
-        ids.add(policyKey("qq", k))
-      }
+      const canonical = canonicalizePolicyKey(k)
+      if (canonical !== null) ids.add(canonical)
     }
 
     const groups = [...ids]
       .map((key) => {
-        const i = key.indexOf(":")
-        const channel = (i > 0 ? key.slice(0, i) : "qq") as ChannelId
-        const chatId = i > 0 ? key.slice(i + 1) : key
+        const { channel, chatId } = parsePolicyKey(key)
         const policy: GroupPolicy = getGroupPolicy(cfg, channel, chatId) ?? {}
         const hasOverride = Object.keys(policy).length > 0
         const gid = Number(chatId)
