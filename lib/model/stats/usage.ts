@@ -5,6 +5,7 @@
 // 注意快照是「本进程启动以来」的滚动累计,不是单次调用值 —— 看绝对数请除以 count。
 
 import type { Repo } from "../../core/db/repo"
+import { liveHub } from "../../core/live/hub"
 
 // 调用点标识:与各个 query() 站点一一对应(introspect 不产生模型调用,不计)
 // promote(阶段一评审,每轮一次批调用)与 promote-compose(阶段二成文,每条一次)
@@ -130,6 +131,7 @@ export function bindUsagePersistence(
       output: d.output || 0,
       costUsd: d.costUsd || 0,
     })
+    liveHub.notify("usage", "overview")
     const budget = opts.budgetUsd ?? 0
     if (budget > 0 && opts.onBudgetExceeded) {
       const total = repo.usageDailyTotalCost(day)

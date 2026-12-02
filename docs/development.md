@@ -16,6 +16,15 @@ GitHub Actions 会在 PR 和 main 推送时执行检查、生产构建和 Docker
 知识库预热与主动回复，避免开发检查触发真实客服应答。配置页至少检查：修改、
 切换标签后保留草稿、保存、刷新回读、请求失败后重试。
 
+## 管理后台实时刷新
+
+后台页面不轮询。服务端只经 WebSocket(`/api/live`)推送主题失效
+`{"type":"invalidate","topics":[...]}`，客户端用 `useLiveQuery(url, topics)`
+收到相关主题后重取原 HTTP API。主题枚举见 `lib/core/live/topics.ts`，
+bus 事件到主题的映射集中在 `lib/core/live/sources.ts`；无事件的新写入点直接
+`liveHub.notify(topic)`。WS 升级只能挂在 custom server(`server.ts`)上，
+`next start` / standalone 输出不处理，反代须透传 `Upgrade`/`Connection` 头。
+
 ## 分层结构
 
 `lib/` 已按能力分五层，单向依赖，只准从上往下：

@@ -9,10 +9,9 @@ import {
 import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { createSessionListCoordinator } from "@/components/admin/session-polling"
+import { subscribeLive } from "@/components/admin/live-socket"
 import { useGroupNames, useMemberNames } from "@/lib/core/chat/group-name"
 import type { Sess, Msg, Filter } from "./types"
-
-const POLL_MS = 4000
 
 export function useSessionSelection() {
   const router = useRouter()
@@ -169,7 +168,6 @@ export function useSessionSelection() {
         },
         isMounted,
         commitSessions,
-        { intervalMs: POLL_MS },
         refreshActiveTranscript
       ),
     [commitSessions, isMounted, refreshActiveTranscript]
@@ -212,11 +210,27 @@ export function useSessionSelection() {
 
   useEffect(() => {
     mountedRef.current = true
-    const poller = sessionCoordinator.poller
-    poller.start()
+    // 首次加载 + 之后每次 sessions 主题失效(或实时连接重建)时重取
+    // 隐藏标签页只记 stale,回前台补拉一次
+    let stale = false
+    void sessionCoordinator.refresh()
+    const unsubscribe = subscribeLive(["sessions"], () => {
+      if (document.hidden) {
+        stale = true
+        return
+      }
+      void sessionCoordinator.refresh()
+    })
+    const onVisible = () => {
+      if (document.hidden || !stale) return
+      stale = false
+      void sessionCoordinator.refresh()
+    }
+    document.addEventListener("visibilitychange", onVisible)
     return () => {
       mountedRef.current = false
-      poller.stop()
+      unsubscribe()
+      document.removeEventListener("visibilitychange", onVisible)
     }
   }, [sessionCoordinator])
 

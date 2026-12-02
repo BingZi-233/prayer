@@ -1,5 +1,6 @@
 import { bus, emitErrorSafely } from "./core/bus"
 import { logger } from "./core/logger"
+import { liveHub } from "./core/live/hub"
 import type { AppConfig } from "./core/config-store"
 import type { Repo } from "./core/db/repo"
 import type { Agent } from "./conversation/agent"
@@ -164,6 +165,11 @@ export class RuntimeManager {
     return this.serialize(() => this.startUnlocked(cfg, builders))
   }
 
+  /** 运行状态/通道连接变化:通知后台刷新状态卡片与概览。 */
+  private notifyLive(): void {
+    liveHub.notify("status", "overview")
+  }
+
   private async startUnlocked(
     cfg: AppConfig,
     builders: RuntimeBuilders
@@ -173,6 +179,7 @@ export class RuntimeManager {
     this.lastError = undefined
     this.failureChannels = []
     this.failureRequiredChannels = []
+    this.notifyLive()
     try {
       // 绝对化:CLI 子进程可能以不同 cwd 解析相对路径,绝对路径确保稳定命中配置目录
       const childEnv = mcpChildEnv(cfg)
@@ -225,9 +232,13 @@ export class RuntimeManager {
       )
 
       // 表驱动注册：默认工厂 + 测试 overrides
+      const onStatus = Object.fromEntries(
+        CHANNEL_IDS.map((id) => [id, () => this.notifyLive()])
+      ) as ChannelFactoryContext["onStatus"]
       const channels = createChannels({
         cfg,
         repo,
+        onStatus,
         overrides: builders.channelOverrides,
       })
       for (const ch of channels) {
@@ -292,6 +303,8 @@ export class RuntimeManager {
       this.state = "error"
       this.lastError = err instanceof Error ? err.message : String(err)
       logger.log("error", `[runtime] start failed: ${this.lastError}`)
+    } finally {
+      this.notifyLive()
     }
   }
 
@@ -347,6 +360,7 @@ export class RuntimeManager {
     this.failureChannels = []
     this.failureRequiredChannels = []
     this.state = "stopped"
+    this.notifyLive()
     logger.log("info", "[runtime] stopped")
   }
 

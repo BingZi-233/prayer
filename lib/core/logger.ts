@@ -75,6 +75,15 @@ class RingLogger {
     warn: (...a: unknown[]) => void
     error: (...a: unknown[]) => void
   } | null = null
+  private listeners = new Set<(entry: LogEntry) => void>()
+
+  /** 订阅新写入的日志条目(实时刷新用),返回取消函数。监听器异常被吞掉。 */
+  onEntry(listener: (entry: LogEntry) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
 
   setOrigConsole(c: RingLogger["origConsole"] | null): void {
     this.origConsole = c
@@ -127,6 +136,13 @@ class RingLogger {
     this.buf.push(entry)
     if (this.buf.length > MAX) this.buf.splice(0, this.buf.length - MAX)
     this.writeStdout(entry)
+    for (const listener of this.listeners) {
+      try {
+        listener(entry)
+      } catch {
+        // 观察者不能让写日志失败,也不能再写日志(回环)。
+      }
+    }
     return entry
   }
 

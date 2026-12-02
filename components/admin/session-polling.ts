@@ -1,11 +1,3 @@
-type Timer = ReturnType<typeof setTimeout>
-type SessionPollerOptions = {
-  intervalMs?: number
-  isHidden?: () => boolean
-  setTimer?: (fn: () => void, ms: number) => Timer
-  clearTimer?: (timer: Timer) => void
-}
-
 export function commitIfMounted<T>(
   value: T,
   isMounted: () => boolean,
@@ -86,58 +78,34 @@ export function createSessionListCoordinator<T>(
   load: () => T | Promise<T>,
   isMounted: () => boolean,
   commit: (value: T) => void,
-  options?: SessionPollerOptions,
-  afterPoll?: (value: T) => void | Promise<void>
+  afterRefresh?: (value: T) => void | Promise<void>
 ) {
   const loadSessions = createMountedInFlightLoader(load, isMounted, commit)
-  const poller = createSessionPoller(async () => {
-    const value = await loadSessions()
-    if (afterPoll) await afterPoll(value)
-  }, options)
-  return { loadSessions, poller }
-}
-
-export function createSessionPoller(
-  load: () => Promise<void>,
-  options: SessionPollerOptions = {}
-) {
-  const intervalMs = options.intervalMs ?? 4000
-  const isHidden = options.isHidden ?? (() => document.hidden)
-  const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
-  const clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer))
-  let inFlight: Promise<void> | null = null
-  let stopped = false
-  let timer: Timer | null = null
-  const schedule = () => {
-    if (stopped || timer) return
-    timer = setTimer(() => {
-      timer = null
-      void poll().catch(() => {})
-    }, intervalMs)
-  }
-  const poll = () => {
-    if (inFlight) return inFlight
-    if (stopped) return Promise.resolve()
-    if (isHidden()) {
-      schedule()
-      return Promise.resolve()
+  let running: Promise<void> | null = null
+  let again = false
+  /**
+   * 推送触发的重取:列表 + afterRefresh(活动会话转写)。
+   * 在飞期间再来的失效只记一笔,落地后补跑一轮,不叠请求也不丢变更;失败静默等下次推送。
+   */
+  const refresh = (): Promise<void> => {
+    if (running) {
+      again = true
+      return running
     }
-    inFlight = load().finally(() => {
-      inFlight = null
-      schedule()
+    running = (async () => {
+      do {
+        again = false
+        try {
+          const value = await loadSessions()
+          if (afterRefresh) await afterRefresh(value)
+        } catch {
+          /* 静默,等下次推送 */
+        }
+      } while (again && isMounted())
+    })().finally(() => {
+      running = null
     })
-    return inFlight
+    return running
   }
-  return {
-    start() {
-      stopped = false
-      void poll().catch(() => {})
-    },
-    poll,
-    stop() {
-      stopped = true
-      if (timer) clearTimer(timer)
-      timer = null
-    },
-  }
+  return { loadSessions, refresh }
 }

@@ -23,7 +23,7 @@ FROM deps AS builder
 
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN pnpm build && pnpm prune --prod
+RUN pnpm build && rm -rf .next/cache && pnpm prune --prod
 
 FROM base AS runner
 
@@ -35,13 +35,15 @@ ENV PORT=3000
 # Keep the full production dependency tree because the runtime MCP plugins
 # resolve their own packages from the repository root.
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/.next/standalone/server.js ./server.js
-COPY --from=builder --chown=node:node /app/.next/standalone/.next ./.next
-COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+# server.ts is a Next.js custom server (it also serves the admin live-update
+# WebSocket at /api/live), so it needs the full build output and next.config.ts
+# rather than the standalone server.
+COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/server.ts /app/next.config.ts ./
 
-# The local MCP plugins load these TypeScript modules from the repository root
-# at runtime, so they must be present beside the standalone server.
+# The local MCP plugins and server.ts load these TypeScript modules from the
+# repository root at runtime.
 COPY --from=builder --chown=node:node /app/lib ./lib
 COPY --from=builder --chown=node:node /app/plugins ./plugins
 COPY --from=builder --chown=node:node /app/package.json ./package.json
@@ -51,4 +53,4 @@ VOLUME ["/app/data"]
 
 USER node
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "server.ts"]

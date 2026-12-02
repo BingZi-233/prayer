@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/dialog"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
 import { useLive } from "@/components/live-provider"
 import { AlertsNotice } from "@/components/admin/status/alerts-notice"
 import { OverviewStats } from "@/components/admin/status/overview-stats"
@@ -28,16 +29,18 @@ import { LastErrorCard } from "@/components/admin/status/last-error-card"
 import { runtimeOffline } from "@/components/admin/status/helpers"
 import type { Usage } from "@/components/admin/status/types"
 
+const USAGE_TOPICS: readonly LiveTopic[] = ["usage"]
+
 export default function StatusPage() {
-  // status/overview 来自全局 LiveProvider(单份轮询,本页不再重复打 /api/status、/api/overview);
-  // usage 只在本页需要,走带 in-flight 闸门的 usePolling
+  // status/overview 来自全局 LiveProvider(单份订阅,本页不再重复打 /api/status、/api/overview);
+  // usage 只在本页需要,随 usage 主题失效推送重取
   const { status: s, overview: ov, refresh: refreshLive } = useLive()
   const {
     data: usage,
     error: usageError,
     loading: usageLoading,
     refresh: refreshUsage,
-  } = usePolling<Usage>("/api/usage", 30_000)
+  } = useLiveQuery<Usage>("/api/usage", USAGE_TOPICS)
   const [busy, setBusy] = useState(false)
 
   async function restart() {

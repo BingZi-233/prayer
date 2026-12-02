@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { runReflectionAction } from "@/components/admin/reflection/request-action"
+import {
+  JOB_WAIT_FALLBACK_MS,
+  runReflectionAction,
+} from "@/components/admin/reflection/request-action"
+
+const liveListeners = new Set<() => void>()
+vi.mock("@/components/admin/live-socket", () => ({
+  subscribeLive: (_topics: unknown, listener: () => void) => {
+    liveListeners.add(listener)
+    return () => liveListeners.delete(listener)
+  },
+}))
 
 const json = (data: unknown, status = 200) =>
   Response.json({ ok: true, data }, { status })
@@ -10,6 +21,32 @@ afterEach(() => {
 })
 
 describe("反思后台任务客户端", () => {
+  it("收到 reflection 推送立即查任务状态,不等兜底超时;结束后取消订阅", async () => {
+    vi.useFakeTimers()
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ jobId: "job-1", status: "running" }, 202))
+      .mockResolvedValueOnce(
+        json({
+          id: "job-1",
+          status: "completed",
+          result: { ok: true, data: { promoted: 1 } },
+        })
+      )
+    vi.stubGlobal("fetch", fetcher)
+    const pending = runReflectionAction("/api/reflection/promote", {
+      method: "POST",
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(liveListeners.size).toBe(1)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    for (const listener of liveListeners) listener()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await pending).toEqual({ ok: true, data: { promoted: 1 } })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(liveListeners.size).toBe(0)
+  })
+
   it("202 只表示已接受:保持等待,轮询完成后返回最终结果,不重发写操作", async () => {
     vi.useFakeTimers()
     const fetcher = vi
@@ -34,10 +71,10 @@ describe("反思后台任务客户端", () => {
       settled = true
       return result
     })
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
     expect(onRunning).toHaveBeenCalledTimes(1)
     expect(settled).toBe(false)
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
     expect(await pending).toEqual({ ok: true, data: { promoted: 2 } })
     expect(fetcher).toHaveBeenCalledTimes(3)
     expect(fetcher.mock.calls[0][1].headers.get("Prefer")).toBe("respond-async")
@@ -72,7 +109,7 @@ describe("反思后台任务客户端", () => {
     const pending = runReflectionAction("/api/reflection/promote", {
       method: "POST",
     })
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
     const result = await pending
     expect(result).toMatchObject({
       ok: false,
@@ -103,7 +140,7 @@ describe("反思后台任务客户端", () => {
     const pending = runReflectionAction("/api/reflection/promote", {
       method: "POST",
     })
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
     expect(await pending).toMatchObject({ ok: false, outcomeUnknown: true })
   })
 
@@ -121,7 +158,7 @@ describe("反思后台任务客户端", () => {
       const pending = runReflectionAction("/api/reflection/promote", {
         method: "POST",
       })
-      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
       const result = await pending
       expect(result).toMatchObject({
         ok: false,
@@ -157,7 +194,7 @@ describe("反思后台任务客户端", () => {
     const pending = runReflectionAction("/api/reflection/promote", {
       method: "POST",
     })
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
     const result = await pending
     expect(result).toMatchObject({
       ok: false,
@@ -213,7 +250,7 @@ describe("反思后台任务客户端", () => {
       undefined,
       controller.signal
     )
-    await vi.advanceTimersByTimeAsync(3000)
+    await vi.advanceTimersByTimeAsync(JOB_WAIT_FALLBACK_MS)
     expect(fetcher).toHaveBeenCalledTimes(2)
     controller.abort()
     expect(await pending).toMatchObject({ ok: false, outcomeUnknown: true })

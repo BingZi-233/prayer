@@ -24,7 +24,10 @@ import { cn } from "@/lib/core/utils"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { DataState, EmptyState } from "@/components/admin/data-state"
-import { usePolling } from "@/components/admin/use-polling"
+import { useLiveQuery } from "@/components/admin/use-live-query"
+import type { LiveTopic } from "@/lib/core/live/topics"
+
+const LOGS_TOPICS: readonly LiveTopic[] = ["logs"]
 
 interface Log {
   ts: number
@@ -119,7 +122,7 @@ function hasExpandableDetail(l: Log): boolean {
 }
 
 export default function LogsPage() {
-  const { data, error, loading, refresh } = usePolling<Log[]>("/api/logs")
+  const { data, error, loading, refresh } = useLiveQuery<Log[]>("/api/logs", LOGS_TOPICS)
   // useMemo 固定引用:data 未变时 logs 不变,下游 useMemo 依赖才稳定
   const logs = useMemo(() => data ?? [], [data])
   const [levels, setLevels] = useState<Set<string>>(

@@ -32,6 +32,7 @@ import {
 } from "./maintenance-lock"
 import { promotionSourceAnswer } from "./source-context"
 import { countsAsEntryFailure, MAX_PROMOTE_ATTEMPTS } from "./promote-failure"
+import { liveHub } from "../../core/live/hub"
 
 const MAX_REVIEW_ENTRIES = 20
 const MAX_REVIEW_CHARS = 24_000
@@ -606,6 +607,7 @@ export function registerReflectionPromoter(
       .catch(reportTimerError)
       .finally(() => {
         running = false
+        liveHub.notify("reflection", "overview")
       })
   }
   const timer = setInterval(tick, scanMs)

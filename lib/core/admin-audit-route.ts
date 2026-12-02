@@ -6,6 +6,7 @@ import {
 } from "./admin-audit"
 import { fail } from "./api"
 import type { Repo } from "./db/repo"
+import { liveHub } from "./live/hub"
 import { logger } from "./logger"
 
 /** A server-generated identifier for looking up the corresponding audit row. */
@@ -70,7 +71,21 @@ export async function withAdminMutationAudit(
       entry.requestId
     )
   }
+  liveHub.notify("audit")
+  try {
+    return await runAuditedMutation(repo, auditId, entry.requestId, mutate)
+  } finally {
+    // 管理写可能改动任何后台数据(配置、会话、知识库、反思……),统一全量失效。
+    liveHub.notifyAll()
+  }
+}
 
+async function runAuditedMutation(
+  repo: AuditRepo,
+  auditId: number,
+  requestId: string,
+  mutate: () => Promise<NextResponse> | NextResponse
+): Promise<NextResponse> {
   let response: NextResponse
   try {
     response = await mutate()
@@ -84,7 +99,7 @@ export async function withAdminMutationAudit(
       NextResponse.json(fail("管理变更执行异常，请查看服务日志"), {
         status: 500,
       }),
-      entry.requestId
+      requestId
     )
   }
 
@@ -107,5 +122,5 @@ export async function withAdminMutationAudit(
       "[admin-audit] terminal persistence failed"
     )
   }
-  return withRequestId(response, entry.requestId)
+  return withRequestId(response, requestId)
 }

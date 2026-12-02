@@ -23,6 +23,7 @@ import {
   classifyItems,
   TOPIC_SCHEMA,
 } from "./topic-classifier"
+import { liveHub } from "../../core/live/hub"
 
 export { classifyItems, type ClassifyItem } from "./topic-classifier"
 
@@ -233,6 +234,7 @@ export function registerTopicPoller(deps: TopicPollerDeps): () => void {
       )
       .finally(() => {
         running = false
+        liveHub.notify("ranking")
       })
   }, scanMs)
   return () => clearInterval(timer)
