@@ -1,4 +1,5 @@
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk"
+import { pickObjectFieldDual } from "../model/json-output"
 import { runModelTask } from "../model/model-task"
 import {
   UNTRUSTED_USER_BEGIN,
@@ -54,16 +55,11 @@ normal:其余一切,包括正常客服问题、闲聊、无关请求、让你写
 或 {"intent":"bulk_export"} 或 {"intent":"meta_probe"}`
 }
 
+// 括号配对取最后一个含 intent 的对象。贪婪 /\{[\s\S]*\}/ 会把两段 JSON
+// 拼成非法串,JSON.parse 失败后 fail-open 成 normal,漏拦套取。
 function parseIntent(s: string): Intent {
-  const m = s.match(/\{[\s\S]*\}/)
-  if (!m) return "normal"
-  try {
-    const v = JSON.parse(m[0])
-    const i = v?.intent
-    return i === "bulk_export" || i === "meta_probe" ? i : "normal"
-  } catch {
-    return "normal"
-  }
+  const i = pickObjectFieldDual(null, s, ["intent"])?.intent
+  return i === "bulk_export" || i === "meta_probe" ? i : "normal"
 }
 
 /**
