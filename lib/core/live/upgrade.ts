@@ -78,8 +78,19 @@ export function headersFromNode(req: IncomingMessage): Headers {
   return headers
 }
 
-function requestUrlOf(req: IncomingMessage, headers: Headers): string {
-  const encrypted = (req.socket as { encrypted?: boolean }).encrypted === true
+/**
+ * 协议判定与 Next 自身一致(node_modules/next/dist/server/lib/router-utils/
+ * resolve-routes.js):socket 加密或 x-forwarded-proto 含 https 即为 https。
+ * 反代(Cloudflare 等)在前面终结 TLS 时 socket 是明文,只看 encrypted 会把
+ * 期望 Origin 算成 http://,与浏览器的 https:// 不符,握手被当跨站拒掉。
+ */
+export function requestUrlOf(
+  req: Pick<IncomingMessage, "url" | "socket">,
+  headers: Headers
+): string {
+  const encrypted =
+    (req.socket as { encrypted?: boolean }).encrypted === true ||
+    (headers.get("x-forwarded-proto") ?? "").includes("https")
   const host = headers.get("host")?.split(",")[0]?.trim() || "localhost"
   try {
     return new URL(req.url ?? "/", `${encrypted ? "https" : "http"}://${host}`)

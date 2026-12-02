@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   authorizeLiveUpgrade,
   isLiveUpgradePath,
+  requestUrlOf,
 } from "@/lib/core/live/upgrade"
 
 const URL_ = "http://admin.local:3000/api/live"
@@ -94,5 +95,28 @@ describe("isLiveUpgradePath", () => {
     expect(isLiveUpgradePath("/api/live/x")).toBe(false)
     expect(isLiveUpgradePath("/_next/webpack-hmr")).toBe(false)
     expect(isLiveUpgradePath(undefined)).toBe(false)
+  })
+})
+
+describe("requestUrlOf", () => {
+  const plain = { url: "/api/live", socket: {} } as Parameters<
+    typeof requestUrlOf
+  >[0]
+
+  it("反代终结 TLS 时按 x-forwarded-proto 判 https,同源 cookie 握手放行", () => {
+    const h = new Headers({
+      host: "kf.example.com",
+      "x-forwarded-proto": "https",
+      origin: "https://kf.example.com",
+      cookie: "admin_token=secret",
+    })
+    const url = requestUrlOf(plain, h)
+    expect(url).toBe("https://kf.example.com/api/live")
+    expect(authorizeLiveUpgrade(url, h, PROD)).toEqual({ ok: true })
+  })
+
+  it("无转发头的明文连接仍是 http", () => {
+    const h = new Headers({ host: "admin.local:3000" })
+    expect(requestUrlOf(plain, h)).toBe("http://admin.local:3000/api/live")
   })
 })
