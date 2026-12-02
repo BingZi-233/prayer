@@ -10,7 +10,7 @@ import type { LiveTopic } from "@/lib/core/live/topics"
 import { subscribeLive } from "./live-socket"
 
 export type UseLiveQueryOptions<T> = {
-  /** 接受 type:data 快照并直接 set;重连等服务端快照,不再为此 HTTP */
+  /** 接受 type:data 快照并直接 set;重连等服务端快照,不再为此 HTTP。status/overview/usage 使用。 */
   acceptData?: boolean
   /**
    * 接受 type:append 增量。HTTP 整份到达时以该响应为基线再合并
@@ -27,7 +27,7 @@ export type UseLiveQueryOptions<T> = {
 //    在飞期间来的失效只记 dirty,落地后补拉一次,不丢变更也不叠请求。
 //    写操作后要读到新数据,用 refresh({ force: true }):排在在飞请求之后再补一发。
 // 2. 隐藏页不拉 HTTP —— document.hidden 时只记 stale,回到前台再拉一次。
-//    status 快照与 logs 增量隐藏时直接合并,不走 stale。
+//    快照(status/overview/usage)与 logs 增量隐藏时直接合并,不走 stale。
 // 3. url 变更时旧响应按过期丢弃,不覆盖新数据。
 // 4. status 代际:HTTP 在飞期间若收到 WS 快照,丢弃之后落地的那份 HTTP。
 export function useLiveQuery<T>(
@@ -164,7 +164,7 @@ export function useLiveQuery<T>(
         return
       }
       if (event.type === "reconnect" && opts.acceptData) {
-        // status:等服务端给该连接推快照,不 HTTP
+        // 有 provider 的主题:等服务端给该连接推快照,不 HTTP
         return
       }
       invalidateRef.current()

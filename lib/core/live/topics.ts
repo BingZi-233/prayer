@@ -2,8 +2,8 @@
  * 管理后台实时刷新协议(服务端 → 浏览器,单向)。
  *
  * 消息类型:
- * - `invalidate`: 主题失效,客户端重取既有 HTTP API(overview/usage/sessions 等)
- * - `data`: 主题快照,目前仅 `status`(连上立刻推一份,之后随 flush 再推)
+ * - `invalidate`: 主题失效,客户端重取既有 HTTP API(sessions/groups 等)
+ * - `data`: 主题快照,`status`/`overview`/`usage`(连上立刻推一份,之后随 flush 再推)
  * - `append`: 增量条目,目前仅 `logs`(只推新增;断线缺口靠 HTTP 整份重取补)
  *
  * 本文件无依赖,服务端(含 Node 原生类型剥离加载的 server.ts 链路)与浏览器共用。

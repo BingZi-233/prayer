@@ -131,7 +131,7 @@ export function bindUsagePersistence(
       output: d.output || 0,
       costUsd: d.costUsd || 0,
     })
-    liveHub.notify("usage", "overview")
+    liveHub.notify("usage", "overview") // overview.metrics.usageCostUsd
     const budget = opts.budgetUsd ?? 0
     if (budget > 0 && opts.onBudgetExceeded) {
       const total = repo.usageDailyTotalCost(day)

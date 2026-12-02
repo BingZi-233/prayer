@@ -3,9 +3,60 @@ import { bus } from "@/lib/core/bus"
 import { logger } from "@/lib/core/logger"
 import { liveHub } from "@/lib/core/live/hub"
 import { BUS_TOPICS, bindLiveSources } from "@/lib/core/live/sources"
+import type { EventMap } from "@/lib/core/chat/events"
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+const MESSAGE_FLOW = ["status", "sessions", "groups"] as const
+const WITH_OVERVIEW: (keyof EventMap)[] = [
+  "action.send",
+  "delivery.recorded",
+  "error.occurred",
+  "handoff.requested",
+  "handoff.resumed",
+  "resolution.recorded",
+]
+const WITHOUT_OVERVIEW: (keyof EventMap)[] = [
+  "message.received",
+  "message.qualified",
+  "reply.ready",
+  "delivery.planned",
+]
+
+describe("BUS_TOPICS", () => {
+  it("消息流保留 status/sessions/groups,overview 只挂会改其字段的事件", () => {
+    expect(BUS_TOPICS["message.received"]).toEqual([...MESSAGE_FLOW])
+    expect(BUS_TOPICS["message.qualified"]).toEqual([...MESSAGE_FLOW])
+    expect(BUS_TOPICS["reply.ready"]).toEqual([...MESSAGE_FLOW])
+    expect(BUS_TOPICS["delivery.planned"]).toEqual([...MESSAGE_FLOW])
+
+    expect(BUS_TOPICS["action.send"]).toEqual([...MESSAGE_FLOW, "overview"])
+    expect(BUS_TOPICS["delivery.recorded"]).toEqual([
+      ...MESSAGE_FLOW,
+      "overview",
+    ])
+    expect(BUS_TOPICS["handoff.requested"]).toEqual([
+      ...MESSAGE_FLOW,
+      "overview",
+    ])
+    expect(BUS_TOPICS["handoff.resumed"]).toEqual([...MESSAGE_FLOW, "overview"])
+    expect(BUS_TOPICS["error.occurred"]).toEqual(["status", "overview", "logs"])
+    expect(BUS_TOPICS["resolution.recorded"]).toEqual([
+      ...MESSAGE_FLOW,
+      "overview",
+      "usage",
+      "ranking",
+    ])
+
+    for (const event of WITH_OVERVIEW) {
+      expect(BUS_TOPICS[event], event).toContain("overview")
+    }
+    for (const event of WITHOUT_OVERVIEW) {
+      expect(BUS_TOPICS[event], event).not.toContain("overview")
+    }
+  })
 })
 
 describe("bindLiveSources", () => {

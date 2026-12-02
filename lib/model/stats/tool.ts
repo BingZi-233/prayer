@@ -142,7 +142,8 @@ function dayKey(d = new Date()): string {
 export function bindToolStatsPersistence(repo: Repo): () => void {
   toolStats.setPersist((site, rows) => {
     repo.addToolStatsDaily(dayKey(), site, rows)
-    liveHub.notify("usage", "overview")
+    // 工具日表只出现在 /api/usage,不改 overview 字段
+    liveHub.notify("usage")
   })
   return () => toolStats.setPersist(undefined)
 }

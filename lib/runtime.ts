@@ -1,12 +1,14 @@
 import { bus, emitErrorSafely } from "./core/bus"
 import { logger } from "./core/logger"
 import { liveHub } from "./core/live/hub"
+import { getOverview } from "./core/overview"
 import type { AppConfig } from "./core/config-store"
 import type { Repo } from "./core/db/repo"
 import type { Agent } from "./conversation/agent"
 import type { AssembleDeps } from "./conversation/assemble"
 import { bindUsagePersistence } from "./model/stats/usage"
 import { bindToolStatsPersistence } from "./model/stats/tool"
+import { getUsageView } from "./model/stats/usage-view"
 import { mcpChildEnv } from "./model/sdk-env"
 import {
   CHANNEL_IDS,
@@ -381,9 +383,15 @@ export function getRuntime(): RuntimeManager {
   return g.__runtimeMgr ?? (g.__runtimeMgr = new RuntimeManager())
 }
 
-/** 把 status 快照注入 liveHub。core 不能依赖 runtime,由 instrumentation 调用。 */
-export function bindLiveStatusProvider(): void {
+/**
+ * 把 status/overview/usage 快照注入 liveHub。
+ * hub 不能 import runtime/model/DB,由 instrumentation 在组合根调用。
+ * getAppContext 未就绪时 overview/usage provider 抛错,hub 降级为 invalidate。
+ */
+export function bindLiveSnapshotProviders(): void {
   liveHub.registerProvider("status", () => getRuntime().getStatus())
+  liveHub.registerProvider("overview", () => getOverview())
+  liveHub.registerProvider("usage", () => getUsageView())
 }
 
 export { defaultBuilders }

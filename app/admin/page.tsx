@@ -33,14 +33,14 @@ const USAGE_TOPICS: readonly LiveTopic[] = ["usage"]
 
 export default function StatusPage() {
   // status/overview 来自全局 LiveProvider(单份订阅,本页不再重复打 /api/status、/api/overview);
-  // usage 只在本页需要,随 usage 主题失效推送重取
+  // usage 只在本页需要,走 WS 快照,首屏仍 HTTP
   const { status: s, overview: ov, refresh: refreshLive } = useLive()
   const {
     data: usage,
     error: usageError,
     loading: usageLoading,
     refresh: refreshUsage,
-  } = useLiveQuery<Usage>("/api/usage", USAGE_TOPICS)
+  } = useLiveQuery<Usage>("/api/usage", USAGE_TOPICS, { acceptData: true })
   const [busy, setBusy] = useState(false)
 
   async function restart() {

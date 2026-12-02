@@ -12,9 +12,9 @@ export async function register(): Promise<void> {
   // 实时刷新:bus/logger → liveHub。跳过 runtime 时也接,后台仍能实时看日志。
   const { bindLiveSources } = await import("./lib/core/live/sources")
   bindLiveSources()
-  // status 快照 provider 在组合根注册:hub 不能 import runtime。
-  const { bindLiveStatusProvider } = await import("./lib/runtime")
-  bindLiveStatusProvider()
+  // status/overview/usage 快照 provider 在组合根注册:hub 不能 import runtime。
+  const { bindLiveSnapshotProviders } = await import("./lib/runtime")
+  bindLiveSnapshotProviders()
   if (!shouldBootRuntime()) return
 
   const g = globalThis as unknown as { __agentBooted?: boolean }

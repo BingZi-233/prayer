@@ -3,9 +3,9 @@ import { LIVE_LOG_LIMIT, LIVE_TOPICS, type LiveTopic } from "./topics.ts"
 /**
  * 实时刷新中枢:收集各写入点的主题变更,~300ms 合并后广播给已连接的后台页面。
  *
- * 有 snapshot provider 的主题(status)在 flush 时算一次快照并推 `data`;
- * 有增量缓冲的主题(logs)随 flush 推 `append`;其余仍推 `invalidate`。
- * provider 由 Next 侧注册(hub 不能 import runtime/logger)。
+ * 有 snapshot provider 的主题(status/overview/usage)在 flush 时算一次
+ * 快照并推 `data`;有增量缓冲的主题(logs)随 flush 推 `append`;其余仍推
+ * `invalidate`。provider 由 Next 侧注册(hub 不能 import runtime/logger/DB)。
  *
  * globalThis 单例(同 bus/logger):server.ts 由 Node 原生加载本文件,
  * Next 打包后的服务端代码另有一份模块实例,两边经 globalThis 拿到同一个 hub。
@@ -29,10 +29,12 @@ export const LIVE_FLUSH_MS = 300
  * 安静期后的首个变更仍只等 LIVE_FLUSH_MS。
  */
 export const LIVE_MIN_INTERVAL_MS = 5_000
-/** 时间派生字段(rx=Ns ago、会话 active、lag)与零散无事件写入的兜底刷新周期 */
+/** 时间派生字段(rx=Ns ago、会话 active、lag、overview.since、usage.day)与零散无事件写入的兜底 */
 export const LIVE_FALLBACK_MS = 60_000
 export const LIVE_FALLBACK_TOPICS: LiveTopic[] = [
   "status",
+  "overview",
+  "usage",
   "sessions",
   "groups",
   "reflection",

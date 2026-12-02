@@ -12,6 +12,7 @@ import { useLiveQuery } from "@/components/admin/use-live-query"
 import type { LiveTopic } from "@/lib/core/live/topics"
 import { DEFAULT_BRAND } from "@/lib/core/brand"
 import type { ChannelId } from "@/lib/core/chat/types"
+import type { OverviewSnapshot } from "@/lib/core/overview"
 
 const ADMIN_PAGE_TITLES: Record<string, string> = {
   "/admin/logs": "运行日志",
@@ -55,39 +56,8 @@ export interface Status {
   channels: ChannelStatusView[]
 }
 
-/** /api/overview 的结果指标(今日 0 点起) */
-interface OverviewMetrics {
-  since: number
-  auto: number
-  proactive: number
-  handoff: number
-  error: number
-  operationalErrors: number
-  blocked: number
-  proactiveSilent: number
-  autoResolutionRate: number | null
-  proactiveBad: number
-  usageCostUsd: number
-  usageBudgetUsd: number
-  outbox?: {
-    pending: number
-    sending: number
-    sent: number
-    failed: number
-  }
-  storage?: { dbBytes: number; walBytes: number; shmBytes: number }
-}
+export type Overview = OverviewSnapshot
 
-export interface Overview {
-  brandName?: string
-  brandDescription?: string
-  enabledChats: number
-  reflectionCount: number
-  /** 待审反思条数(积压提醒) */
-  reflectionPendingCount?: number
-  humanSessions: number
-  metrics?: OverviewMetrics
-}
 interface Live {
   status: Status | null
   overview: Overview | null
@@ -112,11 +82,17 @@ export function useLive() {
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  // status 走 WS 快照;overview 仍是失效后重取 HTTP
+  // status/overview 走 WS 快照;首屏仍 HTTP
   const statusQuery = useLiveQuery<Status>("/api/status", STATUS_TOPICS, {
     acceptData: true,
   })
-  const overviewQuery = useLiveQuery<Overview>("/api/overview", OVERVIEW_TOPICS)
+  const overviewQuery = useLiveQuery<Overview>(
+    "/api/overview",
+    OVERVIEW_TOPICS,
+    {
+      acceptData: true,
+    }
+  )
   const status = statusQuery.data
   const overview = overviewQuery.data
   const lastUpdated =
