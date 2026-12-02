@@ -20,7 +20,7 @@ import { CHANNEL_META } from "./core/chat/channel-meta"
 import { ChannelRegistry } from "./channels/registry"
 import { createChannels, type ChannelFactoryContext } from "./channels/factory"
 import { resolveRuntimeChatConfig } from "./core/chat/enabled-chats"
-import { makeSerialQueue } from "./runtime/serial-queue"
+import { makeSerialQueue } from "./core/concurrency"
 import {
   mapAgentDeps,
   mapAssembleDeps,
