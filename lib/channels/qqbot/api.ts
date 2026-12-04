@@ -5,12 +5,13 @@ export const QQBOT_API_BASE = "https://api.bot.qq.com"
 /** 消息被去重：视为已发送成功（outbox 重试幂等）。 */
 export const QQBOT_ERR_DEDUPED = 40054005
 
-export interface QqBotSendBody {
-  content: string
-  msg_type: 0
+export type QqBotSendBody = {
   msg_id?: string
   msg_seq?: number
-}
+} & (
+  | { msg_type: 0; content: string }
+  | { msg_type: 2; markdown: { content: string } }
+)
 
 export interface QqBotApiOpts {
   token: TokenManager

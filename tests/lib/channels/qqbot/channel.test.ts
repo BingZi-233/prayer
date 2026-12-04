@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { QqBotChannel, formatQqBotDetail } from "@/lib/channels/qqbot"
-import type { QqBotApi } from "@/lib/channels/qqbot/api"
+import { QqBotApiError, type QqBotApi } from "@/lib/channels/qqbot/api"
 import type { QqBotGateway } from "@/lib/channels/qqbot/gateway"
 
 describe("QqBotChannel", () => {
@@ -58,8 +58,8 @@ describe("QqBotChannel", () => {
       chunkIndex: 1,
     })
     expect(api.sendGroupMessage).toHaveBeenCalledWith("group-oid", {
-      content: "hello",
-      msg_type: 0,
+      msg_type: 2,
+      markdown: { content: "hello" },
       msg_id: "mid",
       msg_seq: 2,
     })
@@ -69,12 +69,47 @@ describe("QqBotChannel", () => {
       text: "hi",
     })
     expect(api.sendC2CMessage).toHaveBeenCalledWith("user-oid", {
-      content: "hi",
-      msg_type: 0,
+      msg_type: 2,
+      markdown: { content: "hi" },
     })
     await expect(
       ch.send({ channel: "qqbot", chatId: "bad", text: "x" })
     ).rejects.toThrow(/无法识别 chatId/)
+  })
+
+  function channelWith(api: Record<string, unknown>): QqBotChannel {
+    return new QqBotChannel({
+      appId: "app",
+      appSecret: "sec",
+      api: api as unknown as QqBotApi,
+      gateway: {} as unknown as QqBotGateway,
+    })
+  }
+
+  it("Markdown 被平台拒收时改发纯文本", async () => {
+    const sendGroupMessage = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new QqBotApiError("rejected", { errCode: 11255, httpStatus: 400 })
+      )
+      .mockResolvedValueOnce(undefined)
+    const ch = channelWith({ sendGroupMessage })
+    await ch.send({ channel: "qqbot", chatId: "g:oid", text: "**粗** `c`" })
+    expect(sendGroupMessage).toHaveBeenLastCalledWith("oid", {
+      msg_type: 0,
+      content: "粗 c",
+    })
+  })
+
+  it("网络/5xx 错误不降级,抛给 outbox 重试", async () => {
+    const sendGroupMessage = vi
+      .fn()
+      .mockRejectedValue(new QqBotApiError("HTTP 502", { httpStatus: 502 }))
+    const ch = channelWith({ sendGroupMessage })
+    await expect(
+      ch.send({ channel: "qqbot", chatId: "g:oid", text: "x" })
+    ).rejects.toThrow(/502/)
+    expect(sendGroupMessage).toHaveBeenCalledTimes(1)
   })
 
   it("formatQqBotDetail 含 rx / 重连 / session", () => {

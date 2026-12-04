@@ -16,8 +16,8 @@ import {
   type FetchImageBase64Opts,
   type ImageData,
 } from "../qq/media"
-import { QqBotApi, type QqBotSendBody } from "./api"
-import { markdownToPlain } from "./format"
+import { QqBotApi, QqBotApiError, type QqBotSendBody } from "./api"
+import { markdownToPlain, toQqMarkdown } from "./format"
 import {
   QqBotGateway,
   type QqBotStats,
@@ -168,19 +168,33 @@ export class QqBotChannel implements Channel {
     if (!target) {
       throw new Error(`qqbot 无法识别 chatId: ${action.chatId}`)
     }
-    const body: QqBotSendBody = {
-      content: markdownToPlain(action.text),
-      msg_type: 0,
+    const reply = action.replyToId
+      ? { msg_id: action.replyToId, msg_seq: (action.chunkIndex ?? 0) + 1 }
+      : {}
+    const sendTo = (body: QqBotSendBody) =>
+      target.kind === "group"
+        ? this.api.sendGroupMessage(target.openid, body)
+        : this.api.sendC2CMessage(target.openid, body)
+    try {
+      await sendTo({
+        ...reply,
+        msg_type: 2,
+        markdown: { content: toQqMarkdown(action.text) },
+      })
+    } catch (err) {
+      // 仅平台明确拒收(业务错误码)才退纯文本;网络/5xx 交给 outbox 重试
+      if (!(err instanceof QqBotApiError) || err.errCode === undefined) {
+        throw err
+      }
+      logger.warn(`[qqbot] Markdown 发送被拒,改发纯文本: ${err.message}`, {
+        scope: "qqbot.send",
+      })
+      await sendTo({
+        ...reply,
+        msg_type: 0,
+        content: markdownToPlain(action.text),
+      })
     }
-    if (action.replyToId) {
-      body.msg_id = action.replyToId
-      body.msg_seq = (action.chunkIndex ?? 0) + 1
-    }
-    if (target.kind === "group") {
-      await this.api.sendGroupMessage(target.openid, body)
-      return
-    }
-    await this.api.sendC2CMessage(target.openid, body)
   }
 
   isBypassEnabled(chatId: string): boolean {
