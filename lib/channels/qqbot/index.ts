@@ -17,6 +17,7 @@ import {
   type ImageData,
 } from "../qq/media"
 import { QqBotApi, type QqBotSendBody } from "./api"
+import { markdownToPlain } from "./format"
 import {
   QqBotGateway,
   type QqBotStats,
@@ -168,7 +169,7 @@ export class QqBotChannel implements Channel {
       throw new Error(`qqbot 无法识别 chatId: ${action.chatId}`)
     }
     const body: QqBotSendBody = {
-      content: action.text,
+      content: markdownToPlain(action.text),
       msg_type: 0,
     }
     if (action.replyToId) {
