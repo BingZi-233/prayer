@@ -91,6 +91,7 @@ export class QqBotChannel implements Channel {
   private stopped = true
   private lastError?: string
   private startGen = 0
+  private readonly seenChats = new Set<string>()
 
   constructor(opts: QqBotChannelOpts) {
     this.bypassEnabled = !!opts.bypassEnabled
@@ -189,7 +190,18 @@ export class QqBotChannel implements Channel {
   private handleDispatch(t: string, d: unknown): void {
     if (this.stopped) return
     const parsed = parseQqBotEvent(t, d)
-    if (!parsed) return
+    if (!parsed) {
+      logger.info(`[qqbot] 忽略事件 t=${t}`, { scope: "qqbot.dispatch" })
+      return
+    }
+    // 官方平台只给 openid 不给群号;首见会话打一次 chatId,供填生效列表
+    if (!this.seenChats.has(parsed.chatId)) {
+      this.seenChats.add(parsed.chatId)
+      logger.info(
+        `[qqbot] 首次收到会话 chatId=${parsed.chatId} t=${t}(生效列表需填此值)`,
+        { scope: "qqbot.dispatch" }
+      )
+    }
     const gen = this.startGen
     const urls = collectQqBotImageUrls(d)
     void this.enrichAndEmit(parsed, urls, gen)

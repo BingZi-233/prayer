@@ -302,6 +302,7 @@ export class QqBotGateway {
         const d = asRecord(frame.d)
         const sid = typeof d?.session_id === "string" ? d.session_id : ""
         if (sid) this.sessionId = sid
+        logger.info("[qqbot] 网关 READY", { scope: "qqbot.gateway" })
         this.resumed = false
         this.backoff = this.initialBackoffMs
         this.setConnected(true)
