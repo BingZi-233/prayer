@@ -37,6 +37,10 @@ function baseCfg(over: Partial<AppConfig> = {}): AppConfig {
     kbPrefetchMaxDistance: 1.0,
     enabledChats: [],
     telegramBotToken: "",
+    qqbotAppId: "",
+    qqbotAppSecret: "",
+    qqbotC2cEnabled: false,
+    qqbotBypassEnabled: false,
     proactiveEnabled: false,
     proactiveScanMs: 60000,
     proactiveSilenceMs: 180000,
@@ -125,6 +129,14 @@ describe("resolveRuntimeChatConfig", () => {
       { channel: "tg", chatId: "-100" },
     ])
     expect(r.adminSurface).toEqual({ channel: "qq", chatId: "7" })
+    expect(r.qqbotC2cEnabled).toBe(false)
+  })
+
+  it("透传 qqbotC2cEnabled", () => {
+    expect(
+      resolveRuntimeChatConfig(baseCfg({ qqbotC2cEnabled: true }))
+        .qqbotC2cEnabled
+    ).toBe(true)
   })
 })
 
@@ -163,6 +175,22 @@ describe("isChatEnabled", () => {
     })
     expect(isChatEnabled(cfg, "tg", "100")).toBe(false)
     expect(isChatEnabled(cfg, "qq", "-100")).toBe(false)
+  })
+
+  it("qqbot 群走白名单，单聊走 qqbotC2cEnabled", () => {
+    const cfg = baseCfg({
+      enabledChats: [{ channel: "qqbot", chatId: "g:group-oid" }],
+      qqbotC2cEnabled: false,
+    })
+    expect(isChatEnabled(cfg, "qqbot", "g:group-oid")).toBe(true)
+    expect(isChatEnabled(cfg, "qqbot", "g:other")).toBe(false)
+    expect(isChatEnabled(cfg, "qqbot", "u:user-oid")).toBe(false)
+    expect(
+      isChatEnabled({ ...cfg, qqbotC2cEnabled: true }, "qqbot", "u:user-oid")
+    ).toBe(true)
+    expect(
+      isChatEnabled({ ...cfg, qqbotC2cEnabled: true }, "qqbot", "g:other")
+    ).toBe(false)
   })
 })
 
@@ -215,6 +243,7 @@ describe("legacyPolicyKeyToClear", () => {
     expect(legacyPolicyKeyToClear("qq", "")).toBeNull()
     expect(legacyPolicyKeyToClear("tg", "-1001234")).toBeNull()
     expect(legacyPolicyKeyToClear("tg", "100")).toBeNull()
+    expect(legacyPolicyKeyToClear("qqbot", "g:oid")).toBeNull()
   })
 })
 
@@ -222,6 +251,7 @@ describe("canonicalizePolicyKey", () => {
   it("含冒号原样保留", () => {
     expect(canonicalizePolicyKey("qq:100")).toBe("qq:100")
     expect(canonicalizePolicyKey("tg:-1001234")).toBe("tg:-1001234")
+    expect(canonicalizePolicyKey("qqbot:g:oid")).toBe("qqbot:g:oid")
   })
 
   it("纯数字裸键归为 qq", () => {
@@ -241,5 +271,9 @@ describe("parsePolicyKey", () => {
       chatId: "-1001234",
     })
     expect(parsePolicyKey("100")).toEqual({ channel: "qq", chatId: "100" })
+    expect(parsePolicyKey("qqbot:g:group-oid")).toEqual({
+      channel: "qqbot",
+      chatId: "g:group-oid",
+    })
   })
 })

@@ -7,7 +7,8 @@ import type { AppConfig } from "../config/schema"
  *
  * 新渠道仍需：登记 AppConfig 凭证字段 + factory `create()` + 自有 UI。
  */
-export type ChannelSecretField = "onebotAccessToken" | "telegramBotToken"
+export type ChannelSecretField =
+  "onebotAccessToken" | "telegramBotToken" | "qqbotAppSecret"
 
 export type ChatIdFormat = {
   /** uint = 正整数串（QQ 群号）；raw = 非空字符串原样（TG 可负） */
@@ -53,6 +54,24 @@ export const CHANNEL_META: { [K in ChannelId]: ChannelMeta } = {
       const out: Partial<AppConfig> = {}
       if (env.TELEGRAM_BOT_TOKEN !== undefined)
         out.telegramBotToken = env.TELEGRAM_BOT_TOKEN
+      return out
+    },
+    chatIdFormat: { kind: "raw" },
+  },
+  qqbot: {
+    label: "QQBot",
+    adminLabel: "QQ 官方机器人",
+    statusHint: "QQ 开放平台官方 API(群聊 + 单聊),WebSocket 网关。",
+    credentialConfigured: (cfg) =>
+      !!cfg.qqbotAppId?.trim() && !!cfg.qqbotAppSecret?.trim(),
+    secretFields: ["qqbotAppSecret"],
+    envSeed: (env) => {
+      const out: Partial<AppConfig> = {}
+      if (env.QQBOT_APP_ID !== undefined) out.qqbotAppId = env.QQBOT_APP_ID
+      if (env.QQBOT_APP_SECRET !== undefined)
+        out.qqbotAppSecret = env.QQBOT_APP_SECRET
+      if (env.QQBOT_C2C_ENABLED !== undefined)
+        out.qqbotC2cEnabled = env.QQBOT_C2C_ENABLED === "true"
       return out
     },
     chatIdFormat: { kind: "raw" },

@@ -17,6 +17,10 @@ const cfg: AppConfig = {
   adminSurface: { channel: "qq", chatId: "2" },
   enabledChats: [],
   telegramBotToken: "",
+  qqbotAppId: "",
+  qqbotAppSecret: "",
+  qqbotC2cEnabled: false,
+  qqbotBypassEnabled: false,
   proactiveEnabled: false,
   proactiveScanMs: 60000,
   proactiveSilenceMs: 180000,
@@ -546,12 +550,14 @@ describe("RuntimeManager", () => {
           resumeTtlMs?: number
           enabledChats?: { channel: string; chatId: string }[]
           adminSurface?: { channel: string; chatId: string } | null
+          qqbotC2cEnabled?: boolean
         }
       | undefined
     await m.start(
       {
         ...cfg,
         resumeTtlMs: 120000,
+        qqbotC2cEnabled: true,
         enabledChats: [
           { channel: "qq", chatId: "100" },
           { channel: "tg", chatId: "-1001" },
@@ -573,5 +579,6 @@ describe("RuntimeManager", () => {
       { channel: "tg", chatId: "-1002" },
     ])
     expect(got?.adminSurface).toEqual({ channel: "qq", chatId: "2" })
+    expect(got?.qqbotC2cEnabled).toBe(true)
   })
 })

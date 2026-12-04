@@ -25,6 +25,10 @@ const cfg: AppConfig = {
   kbPrefetchMaxDistance: 1.0,
   enabledChats: [],
   telegramBotToken: "tg-secret-1234",
+  qqbotAppId: "qqbot-app",
+  qqbotAppSecret: "qqbot-secret-5678",
+  qqbotC2cEnabled: false,
+  qqbotBypassEnabled: false,
   proactiveEnabled: false,
   proactiveScanMs: 60000,
   proactiveSilenceMs: 180000,
@@ -60,6 +64,8 @@ describe("api helpers", () => {
     const m = maskConfig(cfg)
     expect(m.onebotAccessToken).toBe("••••9999")
     expect(m.telegramBotToken).toBe("••••1234")
+    expect(m.qqbotAppSecret).toBe("••••5678")
+    expect(m.qqbotAppId).toBe("qqbot-app")
     expect(m.onebotWsUrl).toBe("ws://x:1") // 非 secret 不动
   })
 })

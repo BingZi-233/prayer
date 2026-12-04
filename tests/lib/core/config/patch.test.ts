@@ -6,6 +6,7 @@ function currentConfig() {
   return appConfigSchema.parse({
     onebotAccessToken: "onebot-secret",
     telegramBotToken: "telegram-secret",
+    qqbotAppSecret: "qqbot-secret",
     supportUrl: "https://example.com/support",
     groupPolicies: {
       "qq:100": { proactiveEnabled: true, proactiveSilenceMs: 60_000 },
@@ -46,9 +47,11 @@ describe("配置局部更新", () => {
     const patch = mergeConfigPatch(current, {
       onebotAccessToken: value,
       telegramBotToken: value,
+      qqbotAppSecret: value,
     })
     expect(patch.onebotAccessToken).toBe(current.onebotAccessToken)
     expect(patch.telegramBotToken).toBe(current.telegramBotToken)
+    expect(patch.qqbotAppSecret).toBe(current.qqbotAppSecret)
   })
 
   it("新密钥替换旧值；省略密钥不产生补丁", () => {

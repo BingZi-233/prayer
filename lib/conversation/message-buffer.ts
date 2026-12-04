@@ -4,6 +4,7 @@ import type { IncomingMessage } from "../core/chat/events"
 import {
   isAdminSurface,
   isChatEnabled,
+  isQqBotC2cChat,
   type ChatRef,
 } from "../core/chat/enabled-chats"
 import { isCommandMessage } from "./command-keywords"
@@ -18,6 +19,8 @@ export interface MessageBufferDeps {
   enabledChats: ChatRef[]
   /** 管理面：不缓冲 */
   adminSurface: ChatRef | null
+  /** QQ 官方机器人单聊是否放行（主链路用；单聊仍不入群缓冲） */
+  qqbotC2cEnabled?: boolean
 }
 
 // 旁路缓冲:每条用户群消息落 group_messages,供反思轮询回看。
@@ -26,12 +29,17 @@ export function registerMessageBuffer(deps: MessageBufferDeps): () => void {
   const { repo, botQQ, enabledChats, adminSurface } = deps
   const botId = String(botQQ)
   const extraAtQQs = (deps.extraAtQQs ?? []).map(String)
-  const enabledCfg = { enabledChats }
+  const enabledCfg = {
+    enabledChats,
+    qqbotC2cEnabled: deps.qqbotC2cEnabled,
+  }
 
   const onReceived = (msg: IncomingMessage) => {
     const { channel, chatId, userId } = msg
     // 管理面不缓冲
     if (isAdminSurface(adminSurface, channel, chatId)) return
+    // QQ 官方机器人单聊不入群消息反思缓冲
+    if (channel === "qqbot" && isQqBotC2cChat(chatId)) return
     // bot 自己:字符串比较(userId 已是 string)
     if (userId === botId) return
     if (!msg.rawText?.trim()) return

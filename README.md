@@ -41,7 +41,7 @@ Prayer 把这三个问题做成了产品闭环：
 
 ### 核心能力
 
-- **多渠道接入**：QQ（OneBot / NapCat）与 Telegram 共用一套客服编排、会话、知识和运营能力。
+- **多渠道接入**：QQ（OneBot / NapCat）、QQ 官方机器人（开放平台 API v2）与 Telegram 共用一套客服编排、会话、知识和运营能力。
 - **有依据的回答**：本地知识库、向量检索和预检索机制协同工作，减少“看起来合理但没有依据”的回答。
 - **业务能力扩展**：通过插件、Skill 和 MCP 连接价格、公告、账户等业务工具，不把业务逻辑硬编码在客服主流程里。
 - **人机协作**：支持转人工、人工队列、会话挂起与恢复，人工处理完成后可一键恢复自动答。
@@ -216,6 +216,15 @@ pnpm start
 5. 需要接收转人工通知时，配置 QQ 管理面；管理面只处理管理命令，不参与客服问答。
 6. 在生效群中 @ 机器人发送测试问题。
 
+### QQ 官方机器人
+
+1. 在 [QQ 开放平台](https://q.qq.com/) 创建机器人，获取 `QQBOT_APP_ID` 与 `QQBOT_APP_SECRET`。
+2. 订阅意图 `GROUP_AND_C2C_EVENT`，将机器人加入目标群。
+3. 在 `/admin/config` 填写 AppID / AppSecret，并添加生效群的 `group_openid`（保存为 `g:<openid>`）。
+4. 需要接收单聊时开启「允许单聊」，或设环境变量 `QQBOT_C2C_ENABLED=true`。
+5. 群旁路（反思 / 主动补位）需平台开通「接收所有群消息」，并在配置页打开对应开关。
+6. 本通道与 NapCat / OneBot 长期并存，互不影响。
+
 ### Telegram
 
 1. 通过 BotFather 创建 Bot，并获取 `TELEGRAM_BOT_TOKEN`。
@@ -246,6 +255,9 @@ Telegram chat id 必须按字符串保存，尤其是超级群的负数 id，不
 | `BOT_QQ`                   | QQ 机器人账号                                                                                                                             |
 | `TELEGRAM_BOT_TOKEN`       | Telegram Bot token                                                                                                                        |
 | `TELEGRAM_ENABLED_CHATS`   | 首次启动时种子的 Telegram chat id 列表，逗号或空格分隔                                                                                    |
+| `QQBOT_APP_ID`             | QQ 官方机器人开放平台 AppID                                                                                                               |
+| `QQBOT_APP_SECRET`         | QQ 官方机器人 AppSecret                                                                                                                   |
+| `QQBOT_C2C_ENABLED`        | 设为 `true` 才接收并回复官方机器人单聊（C2C），默认关闭                                                                                   |
 | `ADMIN_GROUP_ID`           | 首次启动时种子的 QQ 管理面                                                                                                                |
 | `ADMIN_TOKEN`              | 管理后台和 API 的访问口令；开发可省略，生产必填（缺失时 fail-closed）                                                                     |
 | `PRAYER_SKIP_RUNTIME_BOOT` | 在 `development` 中设为 `1` 时跳过 Next 启动钩子的自动运行时启动；仅用于隔离的只读开发验证，不能阻止管理写操作                            |
@@ -373,7 +385,7 @@ app/                    管理后台页面与 API 路由
 components/             管理后台与通用 UI 组件
 lib/core/               L0 共享地基：db、config、chat 词汇、日志、总线与展示纯函数
 lib/model/              L1 模型基座：SDK、embedding、工具策略、prompt 与用量
-lib/channels/           L2 QQ / Telegram 通道实现、registry 与生命周期
+lib/channels/           L2 QQ / QQBot / Telegram 通道实现、registry 与生命周期
 lib/knowledge/          L2 知识库与反思：检索、压缩、升格
 lib/conversation/       L3 会话与编排：Agent、网关、缓冲区、人工接管与后台循环
 lib/runtime.ts          L4 组合根：装配全部运行时能力
@@ -391,4 +403,4 @@ tests/architecture/     分层与旧路径退役护栏
 
 Prayer 的设计目标是可控、可解释、可运营的社区客服，不是无限制的通用聊天机器人。生产上线前请至少完成：知识库审核、人工接管演练、通道权限检查、数据库备份恢复演练、管理后台鉴权和用量预算设置。
 
-当前正式支持 QQ / OneBot 和 Telegram；Discord 仅预留通道类型，尚未提供生产适配器。
+当前正式支持 QQ / OneBot（NapCat）、QQ 官方机器人（开放平台 API v2，群聊 + 单聊）和 Telegram。

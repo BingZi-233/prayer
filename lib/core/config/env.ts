@@ -72,6 +72,10 @@ export function seedFromEnv(
     ),
     enabledChats: enabledChatsFromEnv(env),
     telegramBotToken: channelEnv.telegramBotToken ?? defaults.telegramBotToken,
+    qqbotAppId: channelEnv.qqbotAppId ?? defaults.qqbotAppId,
+    qqbotAppSecret: channelEnv.qqbotAppSecret ?? defaults.qqbotAppSecret,
+    qqbotC2cEnabled: channelEnv.qqbotC2cEnabled ?? defaults.qqbotC2cEnabled,
+    qqbotBypassEnabled: defaults.qqbotBypassEnabled,
     proactiveEnabled: env.PROACTIVE_ENABLED === "true",
     proactiveScanMs: num("PROACTIVE_SCAN_MS", defaults.proactiveScanMs),
     proactiveSilenceMs: num(

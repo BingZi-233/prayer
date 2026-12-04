@@ -29,6 +29,8 @@ export interface GatewayDeps {
   extraAtQQs?: number[]
   /** 统一生效会话（chat-ref）；由 assemble 从 config 解析后注入 */
   enabledChats: ChatRef[]
+  /** QQ 官方机器人单聊是否放行 */
+  qqbotC2cEnabled?: boolean
   /**
    * 管理命令面 + 转人工通知目标。
    * null = 无管理侧（人工关键词改引导官网）。
@@ -73,7 +75,10 @@ export function registerGateway(deps: GatewayDeps): () => void {
   const { repo, botQQ, supportUrl, enabledChats, adminSurface } = deps
   const extraAtQQs = (deps.extraAtQQs ?? []).map(String)
   const botQQStr = String(botQQ)
-  const enabledCfg = { enabledChats }
+  const enabledCfg = {
+    enabledChats,
+    qqbotC2cEnabled: deps.qqbotC2cEnabled,
+  }
 
   const onReceived = (msg: IncomingMessage) => {
     const { channel, chatId, userId, messageId } = msg

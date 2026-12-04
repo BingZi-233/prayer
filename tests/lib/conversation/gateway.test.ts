@@ -452,6 +452,54 @@ describe("gateway", () => {
     expect(h.by).toBe("admin")
   })
 
+  it("qqbot 单聊默认忽略，开启后进入主链路", async () => {
+    bus.removeAllListeners()
+    registerGateway({
+      repo,
+      botQQ: 555,
+      adminSurface: null,
+      enabledChats: [{ channel: "qqbot" as const, chatId: "g:group-oid" }],
+      qqbotC2cEnabled: false,
+    })
+    const missed = vi.fn()
+    bus.on("message.qualified", missed)
+    bus.emit("message.received", {
+      channel: "qqbot" as const,
+      chatId: "u:user-oid",
+      userId: "user-oid",
+      messageId: "c2c-off",
+      rawText: "私聊",
+      atList: [],
+      botMentioned: true,
+    })
+    await Promise.resolve()
+    expect(missed).not.toHaveBeenCalled()
+
+    bus.removeAllListeners()
+    registerGateway({
+      repo,
+      botQQ: 555,
+      adminSurface: null,
+      enabledChats: [{ channel: "qqbot" as const, chatId: "g:group-oid" }],
+      qqbotC2cEnabled: true,
+    })
+    const qualified = collectQualified()
+    bus.emit("message.received", {
+      channel: "qqbot" as const,
+      chatId: "u:user-oid",
+      userId: "user-oid",
+      messageId: "c2c-on",
+      rawText: "私聊",
+      atList: [],
+      botMentioned: true,
+    })
+    const q = await qualified
+    expect(q.channel).toBe("qqbot")
+    expect(q.chatId).toBe("u:user-oid")
+    expect(q.sessionKey).toBe("qqbot:u:user-oid:user-oid")
+    expect(q.text).toBe("私聊")
+  })
+
   function seedPrior(texts: string[]) {
     for (let i = 0; i < texts.length; i++) {
       repo.bufferGroupMessage("qq", "1", "2", "member", texts[i], `p${i}`)

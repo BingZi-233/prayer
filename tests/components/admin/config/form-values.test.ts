@@ -3,16 +3,21 @@ import type { ChatRef } from "@/lib/core/chat/types"
 import {
   qqChatIds,
   tgChatIds,
+  qqbotGroupOpenids,
   withQqChats,
   withTgChats,
+  withQqBotGroups,
   withoutAdminChat,
   adminQqId,
   parseChatIdParts,
   mergeTgChats,
+  parseQqBotGroupOpenid,
+  mergeQqBotGroups,
 } from "@/components/admin/config/form-values"
 
 const qq = (chatId: string): ChatRef => ({ channel: "qq", chatId })
 const tg = (chatId: string): ChatRef => ({ channel: "tg", chatId })
+const qqbot = (chatId: string): ChatRef => ({ channel: "qqbot", chatId })
 
 describe("qqChatIds / tgChatIds", () => {
   it("按渠道抽出 chat id，QQ 丢掉非正整数", () => {
@@ -72,5 +77,36 @@ describe("mergeTgChats", () => {
   it("在已有 id 上合并草稿，去重且保留插入顺序", () => {
     expect(mergeTgChats(["1"], "2, 1", " 3 ")).toEqual(["1", "2", "3"])
     expect(mergeTgChats(undefined as unknown as string[], "9")).toEqual(["9"])
+  })
+})
+
+describe("qqbotGroupOpenids / withQqBotGroups", () => {
+  it("抽出 g: 前缀并只替换 qqbot 渠道", () => {
+    const chats = [qq("1"), qqbot("g:aaa"), qqbot("g:bbb"), tg("-1")]
+    expect(qqbotGroupOpenids(chats)).toEqual(["aaa", "bbb"])
+    expect(qqbotGroupOpenids([qqbot("u:user")])).toEqual([])
+    expect(withQqBotGroups(chats, ["ccc"])).toEqual([
+      qq("1"),
+      tg("-1"),
+      qqbot("g:ccc"),
+    ])
+  })
+})
+
+describe("parseQqBotGroupOpenid / mergeQqBotGroups", () => {
+  it("允许带或不带 g:，拒绝单聊 u: 与空", () => {
+    expect(parseQqBotGroupOpenid(" abc ")).toBe("abc")
+    expect(parseQqBotGroupOpenid("g:abc")).toBe("abc")
+    expect(parseQqBotGroupOpenid("u:user")).toBeNull()
+    expect(parseQqBotGroupOpenid("g:u:user")).toBeNull()
+    expect(parseQqBotGroupOpenid("")).toBeNull()
+    expect(parseQqBotGroupOpenid("g:")).toBeNull()
+  })
+
+  it("合并草稿去重且保留插入顺序", () => {
+    expect(mergeQqBotGroups(["a"], "g:b, a", " c ")).toEqual(["a", "b", "c"])
+    expect(mergeQqBotGroups(undefined as unknown as string[], "g:x")).toEqual([
+      "x",
+    ])
   })
 })

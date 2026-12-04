@@ -3,6 +3,7 @@ import type { Repo } from "../core/db/repo"
 import { CHANNEL_META } from "../core/chat/channel-meta"
 import type { Channel, ChannelId } from "../core/chat/types"
 import { QqChannel } from "./qq"
+import { QqBotChannel } from "./qqbot"
 import { TelegramChannel } from "./tg/client"
 
 /**
@@ -64,6 +65,14 @@ export const DEFAULT_CHANNEL_FACTORIES: ChannelFactoryEntry[] = [
       getOffset: () => Number(repo.getConfigRow("tg:update_offset") ?? "0"),
       setOffset: (n) => repo.setConfigRow("tg:update_offset", String(n)),
       onStatus: ctx.onStatus?.tg,
+    })
+  }),
+  gatedCreate("qqbot", (ctx) => {
+    return new QqBotChannel({
+      appId: ctx.cfg.qqbotAppId?.trim() ?? "",
+      appSecret: ctx.cfg.qqbotAppSecret?.trim() ?? "",
+      bypassEnabled: !!ctx.cfg.qqbotBypassEnabled,
+      onStatus: ctx.onStatus?.qqbot,
     })
   }),
 ]

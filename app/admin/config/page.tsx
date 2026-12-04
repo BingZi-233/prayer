@@ -19,6 +19,7 @@ import { ErrorState } from "@/components/admin/data-state"
 import { useConfigForm } from "@/components/admin/config/use-config-form"
 import { QqSettings } from "@/components/admin/config/qq-settings"
 import { TgSettings } from "@/components/admin/config/tg-settings"
+import { QqBotSettings } from "@/components/admin/config/qqbot-settings"
 import { AdminSettings } from "@/components/admin/config/admin-settings"
 import { ReplySettings } from "@/components/admin/config/reply-settings"
 import { SdkSettings } from "@/components/admin/config/sdk-settings"
@@ -56,6 +57,7 @@ export default function ConfigPage() {
     adminsLoading,
     enabledQqIds,
     enabledTgIds,
+    enabledQqBotIds,
     adminQq,
     toggleGroup,
     adminLabel,
@@ -69,6 +71,12 @@ export default function ConfigPage() {
     tgBypassWarn,
     tgChannel,
     tgChatTitle,
+    qqbotChatDraft,
+    setQqbotChatDraft,
+    addQqBotGroup,
+    removeQqBotGroup,
+    qqbotConfigured,
+    qqbotChannel,
     setAdminChannel,
     setAdminChatId,
     adminGroupOptions,
@@ -161,6 +169,17 @@ export default function ConfigPage() {
                 tgBypassWarn={tgBypassWarn}
                 tgChannel={tgChannel}
                 tgChatTitle={tgChatTitle}
+              />
+              <QqBotSettings
+                cfg={cfg}
+                setCfg={setCfg}
+                enabledQqBotIds={enabledQqBotIds}
+                qqbotChatDraft={qqbotChatDraft}
+                setQqbotChatDraft={setQqbotChatDraft}
+                addQqBotGroup={addQqBotGroup}
+                removeQqBotGroup={removeQqBotGroup}
+                qqbotConfigured={qqbotConfigured}
+                qqbotChannel={qqbotChannel}
               />
             </SettingsGrid>
           </TabsContent>

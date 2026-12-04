@@ -10,11 +10,15 @@ import { useConfigLookups } from "./use-config-lookups"
 import {
   qqChatIds,
   tgChatIds,
+  qqbotGroupOpenids,
   withQqChats,
   withTgChats,
+  withQqBotGroups,
   withoutAdminChat,
   adminQqId,
   mergeTgChats,
+  mergeQqBotGroups,
+  parseQqBotGroupOpenid,
 } from "./form-values"
 
 type ScalarConfigKey = Exclude<
@@ -33,6 +37,8 @@ export function useConfigForm() {
   const [busy, setBusy] = useState(false)
   /** 待加入的 TG chat id 草稿（点添加 / 保存时合并） */
   const [tgChatDraft, setTgChatDraft] = useState("")
+  /** 待加入的 QQ 官方机器人群 openid 草稿 */
+  const [qqbotChatDraft, setQqbotChatDraft] = useState("")
 
   const [error, setError] = useState<string | null>(null)
   const [loadVersion, setLoadVersion] = useState(0)
@@ -83,7 +89,14 @@ export function useConfigForm() {
     setBusy(true)
     // 保存前把输入框未点「添加」的内容一并写入
     const tgIds = mergeTgChats(tgChatIds(cfg.enabledChats), tgChatDraft)
-    const enabledChats = withTgChats(cfg.enabledChats, tgIds)
+    const qqbotIds = mergeQqBotGroups(
+      qqbotGroupOpenids(cfg.enabledChats),
+      qqbotChatDraft
+    )
+    const enabledChats = withQqBotGroups(
+      withTgChats(cfg.enabledChats, tgIds),
+      qqbotIds
+    )
     const payload: Partial<Cfg> = {
       ...cfg,
       enabledChats,
@@ -116,6 +129,7 @@ export function useConfigForm() {
         setCfg(data)
         setSavedSnapshot(JSON.stringify(data))
         setTgChatDraft("")
+        setQqbotChatDraft("")
         if (savedTg.length === 0 && !cfg.telegramBotToken) {
           toast.success("配置已保存并生效")
         } else if (savedTg.length === 0) {
@@ -158,6 +172,37 @@ export function useConfigForm() {
     if (!cfg) return
     const next = tgChatIds(cfg.enabledChats).filter((c) => c !== id)
     setCfg({ ...cfg, enabledChats: withTgChats(cfg.enabledChats, next) })
+  }
+
+  function addQqBotGroup() {
+    if (!cfg) return
+    const id = parseQqBotGroupOpenid(qqbotChatDraft)
+    if (!id) return
+    if (
+      cfg.adminSurface?.channel === "qqbot" &&
+      cfg.adminSurface.chatId.trim() === `g:${id}`
+    ) {
+      toast.message("管理面会话不能设为生效会话", {
+        description: "该会话只处理 !reset / !resume 管理命令。",
+      })
+      setQqbotChatDraft("")
+      return
+    }
+    const next = mergeQqBotGroups(qqbotGroupOpenids(cfg.enabledChats), id)
+    setCfg({
+      ...cfg,
+      enabledChats: withQqBotGroups(cfg.enabledChats, next),
+    })
+    setQqbotChatDraft("")
+  }
+
+  function removeQqBotGroup(id: string) {
+    if (!cfg) return
+    const next = qqbotGroupOpenids(cfg.enabledChats).filter((c) => c !== id)
+    setCfg({
+      ...cfg,
+      enabledChats: withQqBotGroups(cfg.enabledChats, next),
+    })
   }
 
   const fieldValue = (k: ScalarConfigKey) => (cfg ? String(cfg[k] ?? "") : "")
@@ -242,11 +287,20 @@ export function useConfigForm() {
   }
   const enabledQqIds = cfg ? qqChatIds(cfg.enabledChats) : []
   const enabledTgIds = cfg ? tgChatIds(cfg.enabledChats) : []
+  const enabledQqBotIds = cfg ? qqbotGroupOpenids(cfg.enabledChats) : []
 
   const tgChannel = useMemo(
     () => status?.channels?.find((c) => c.id === "tg"),
     [status?.channels]
   )
+  const qqbotChannel = useMemo(
+    () => status?.channels?.find((c) => c.id === "qqbot"),
+    [status?.channels]
+  )
+  const qqbotConfigured =
+    !!cfg &&
+    ((cfg.qqbotAppSecret ?? "").includes("•") ||
+      (!!(cfg.qqbotAppId ?? "").trim() && !!(cfg.qqbotAppSecret ?? "").trim()))
   const tgTokenConfigured =
     !!cfg &&
     ((cfg.telegramBotToken ?? "").includes("•") ||
@@ -276,6 +330,7 @@ export function useConfigForm() {
     adminsLoading,
     enabledQqIds,
     enabledTgIds,
+    enabledQqBotIds,
     adminQq,
     toggleGroup,
     adminLabel,
@@ -289,6 +344,12 @@ export function useConfigForm() {
     tgBypassWarn,
     tgChannel,
     tgChatTitle,
+    qqbotChatDraft,
+    setQqbotChatDraft,
+    addQqBotGroup,
+    removeQqBotGroup,
+    qqbotConfigured,
+    qqbotChannel,
     setAdminChannel,
     setAdminChatId,
     adminGroupOptions,

@@ -47,9 +47,16 @@ export function parsePolicyKey(key: string): {
   }
 }
 
-/** 生效会话配置源（仅 chat-ref 列表） */
+/** 生效会话配置源（chat-ref 列表 + 通道级开关） */
 export interface EnablementConfig {
   enabledChats?: ChatRef[]
+  /** QQ 官方机器人单聊（chatId `u:`）是否放行；缺省关闭。 */
+  qqbotC2cEnabled?: boolean
+}
+
+/** QQ 官方机器人单聊 chatId（`u:<user_openid>`） */
+export function isQqBotC2cChat(chatId: string): boolean {
+  return chatId.startsWith("u:")
 }
 
 /**
@@ -66,6 +73,9 @@ export function isChatEnabled(
   channel: ChannelId,
   chatId: string
 ): boolean {
+  if (channel === "qqbot" && isQqBotC2cChat(chatId)) {
+    return !!cfg.qqbotC2cEnabled
+  }
   const list = listEnabledChats(cfg)
   return list.some((c) => c.channel === channel && c.chatId === chatId)
 }
@@ -114,9 +124,11 @@ export function getGroupPolicy(
 export function resolveRuntimeChatConfig(cfg: AppConfig): {
   enabledChats: ChatRef[]
   adminSurface: ChatRef | null
+  qqbotC2cEnabled: boolean
 } {
   return {
     enabledChats: listEnabledChats(cfg),
     adminSurface: resolveAdminSurface(cfg),
+    qqbotC2cEnabled: !!cfg.qqbotC2cEnabled,
   }
 }

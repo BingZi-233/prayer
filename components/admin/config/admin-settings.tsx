@@ -114,6 +114,22 @@ export function AdminSettings({
           </Field>
         )}
 
+        {cfg.adminSurface?.channel === "qqbot" && (
+          <Field>
+            <FieldLabel htmlFor="adminSurfaceQqbot">管理会话</FieldLabel>
+            <Input
+              id="adminSurfaceQqbot"
+              className="font-mono"
+              value={cfg.adminSurface.chatId}
+              placeholder="g:<group_openid> 或 u:<user_openid>"
+              onChange={(e) => setAdminChatId(e.target.value)}
+            />
+            <FieldDescription>
+              群聊用 g: 前缀，单聊用 u: 前缀。本通道不提供群列表拉取。
+            </FieldDescription>
+          </Field>
+        )}
+
         {cfg.adminSurface?.channel === "tg" && (
           <Field>
             <FieldLabel htmlFor="adminSurfaceTg">管理 Chat ID</FieldLabel>

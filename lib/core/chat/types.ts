@@ -1,7 +1,7 @@
 import type { ActionSend } from "./events"
 
 /** 通道标识。展示名 / 凭证判定见 channel-meta.ts。 */
-export const CHANNEL_IDS = ["qq", "tg"] as const
+export const CHANNEL_IDS = ["qq", "tg", "qqbot"] as const
 export type ChannelId = (typeof CHANNEL_IDS)[number]
 
 export function isChannelId(v: unknown): v is ChannelId {

@@ -134,6 +134,40 @@ describe("message-buffer", () => {
     stop()
   })
 
+  it("qqbot 单聊即使放行也不入群缓冲，群消息仍缓冲", () => {
+    const stop = registerMessageBuffer({
+      repo,
+      botQQ: 1,
+      adminSurface: { channel: "qq" as const, chatId: "999" },
+      enabledChats: [{ channel: "qqbot" as const, chatId: "g:group-oid" }],
+      qqbotC2cEnabled: true,
+    })
+    bus.emit(
+      "message.received",
+      msg({
+        channel: "qqbot" as const,
+        chatId: "u:user-oid",
+        userId: "user-oid",
+        rawText: "私聊",
+        botMentioned: true,
+      })
+    )
+    bus.emit(
+      "message.received",
+      msg({
+        channel: "qqbot" as const,
+        chatId: "g:group-oid",
+        userId: "member-oid",
+        rawText: "群消息",
+      })
+    )
+    expect(buffered("qqbot", "u:user-oid")).toHaveLength(0)
+    expect(buffered("qqbot", "g:group-oid").map((w) => w.text)).toEqual([
+      "群消息",
+    ])
+    stop()
+  })
+
   it("重置/帮助/转人工整句不缓冲", () => {
     const stop = registerMessageBuffer({
       repo,
