@@ -30,6 +30,10 @@ describe("errorMessage / chatRefFromSession", () => {
     expect(chatRefFromSession(undefined)).toBeUndefined()
     expect(chatRefFromSession("abc")).toBeUndefined()
     expect(chatRefFromSession("discord:1:2")).toBeUndefined()
+    expect(chatRefFromSession("qqbot:g:group-oid:member-oid")).toEqual({
+      channel: "qqbot",
+      chatId: "g:group-oid",
+    })
   })
 
   it("groupIdFromSession 仍兼容 QQ 数字", () => {
@@ -55,6 +59,9 @@ describe("errorMessage / chatRefFromSession", () => {
     expect(out).not.toContain("supersecret")
     expect(out).not.toContain("json-secret")
     expect(out).not.toContain("123456:abcdefghijklmnopqrstuvwxyz")
+    const qqbot = redactSensitive("Authorization: QQBot leaked-access-token")
+    expect(qqbot).not.toContain("leaked-access-token")
+    expect(qqbot).toContain("QQBot")
   })
 
   it("隐藏常见环境变量风格的认证键", () => {

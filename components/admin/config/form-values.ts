@@ -34,6 +34,36 @@ export function withTgChats(chats: ChatRef[], ids: string[]): ChatRef[] {
   ]
 }
 
+/** 展示用：去掉 `g:` 前缀。 */
+export function qqbotGroupOpenids(chats: ChatRef[]): string[] {
+  return chats
+    .filter((c) => c.channel === "qqbot" && c.chatId.startsWith("g:"))
+    .map((c) => c.chatId.slice(2))
+    .filter(Boolean)
+}
+
+export function withQqBotGroups(
+  chats: ChatRef[],
+  openids: string[]
+): ChatRef[] {
+  return [
+    ...chats.filter((c) => c.channel !== "qqbot"),
+    ...openids.map((id) => ({
+      channel: "qqbot" as const,
+      chatId: `g:${id}`,
+    })),
+  ]
+}
+
+/** 输入 group_openid；允许带或不带 `g:` 前缀，拒绝单聊 `u:`。 */
+export function parseQqBotGroupOpenid(raw: string): string | null {
+  const s = raw.trim()
+  if (!s) return null
+  const id = s.startsWith("g:") ? s.slice(2).trim() : s
+  if (!id || id.startsWith("u:")) return null
+  return id
+}
+
 /** 管理面与生效会话互斥：切换管理面时同步剔除白名单里的同一 chat */
 export function withoutAdminChat(
   chats: ChatRef[],
@@ -73,6 +103,20 @@ export function mergeTgChats(
   const set = new Set((base ?? []).map(String))
   for (const t of extraTexts) {
     for (const id of parseChatIdParts("tg", t)) set.add(id)
+  }
+  return Array.from(set)
+}
+
+export function mergeQqBotGroups(
+  base: string[],
+  ...extraTexts: string[]
+): string[] {
+  const set = new Set((base ?? []).map(String))
+  for (const t of extraTexts) {
+    for (const part of t.split(/[\s,;]+/)) {
+      const id = parseQqBotGroupOpenid(part)
+      if (id) set.add(id)
+    }
   }
   return Array.from(set)
 }

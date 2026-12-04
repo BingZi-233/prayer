@@ -85,6 +85,14 @@ export const appConfigBaseSchema = z.object({
   claudeConfigDir: z.string().default("./data/claude-config"),
   enabledChats: z.array(chatRefSchema).default([]),
   telegramBotToken: z.string().default(""),
+  /** QQ 官方机器人 AppID（开放平台）。 */
+  qqbotAppId: z.string().default(""),
+  /** QQ 官方机器人 AppSecret；按密钥字段掩码。 */
+  qqbotAppSecret: z.string().default(""),
+  /** 是否接收并回复 QQ 官方机器人单聊（C2C）。 */
+  qqbotC2cEnabled: z.boolean().default(false),
+  /** 群旁路（反思/主动补位）；需平台开通接收全部群消息。 */
+  qqbotBypassEnabled: z.boolean().default(false),
 
   reflectScanMs: scanMs.default(300_000),
   reflectLookbackMs: durationMs.default(7_200_000),

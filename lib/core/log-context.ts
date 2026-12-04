@@ -22,10 +22,10 @@ export function redactSensitive(text: string): string {
   return (
     text
       .replace(/\b(sk-(?:ant-)?)[A-Za-z0-9_-]{8,}\b/g, "$1[REDACTED]")
-      .replace(/(\b(?:Bearer|Basic)\s+)[^\s,;]+/gi, "$1[REDACTED]")
+      .replace(/(\b(?:Bearer|Basic|QQBot)\s+)[^\s,;]+/gi, "$1[REDACTED]")
       // 常见 JSON / key=value 错误文案；只替换值，尽量保留原始日志结构。
       .replace(
-        /((?:["']?(?:access[_-]?token|auth(?:orization|[_-]?token)?|anthropic[_-]?auth[_-]?token|api[_-]?key|bot[_-]?token|client[_-]?secret|private[_-]?key|password|refresh[_-]?token|secret|session[_-]?token|token)["']?\s*[:=]\s*["']?))(?!Bearer\b|Basic\b)[^"'\s,}&?#]+/gi,
+        /((?:["']?(?:access[_-]?token|auth(?:orization|[_-]?token)?|anthropic[_-]?auth[_-]?token|api[_-]?key|bot[_-]?token|client[_-]?secret|private[_-]?key|password|refresh[_-]?token|secret|session[_-]?token|token)["']?\s*[:=]\s*["']?))(?!Bearer\b|Basic\b|QQBot\b)[^"'\s,}&?#]+/gi,
         "$1[REDACTED]"
       )
       // Telegram bot token 形如数字:长随机串，通常不会带 key 名。

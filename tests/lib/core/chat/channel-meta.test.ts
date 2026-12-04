@@ -20,11 +20,12 @@ const SRC = resolve(
 describe("CHANNEL_META", () => {
   it("覆盖全部直播 ChannelId，不含 discord", () => {
     expect(Object.keys(CHANNEL_META)).toEqual([...CHANNEL_IDS])
-    expect(CHANNEL_IDS).toEqual(["qq", "tg"])
+    expect(CHANNEL_IDS).toEqual(["qq", "tg", "qqbot"])
     expect(isLiveChannelId("discord")).toBe(false)
     expect(isHistoricalChannelPrefix("discord")).toBe(true)
     expect(isHistoricalChannelPrefix("qq")).toBe(true)
     expect(isHistoricalChannelPrefix("tg")).toBe(true)
+    expect(isHistoricalChannelPrefix("qqbot")).toBe(true)
   })
 
   it("纯数据：不引 fs / grammy / OneBot 实现 / lib/channels", () => {
@@ -40,6 +41,7 @@ describe("CHANNEL_META", () => {
     expect(allChannelSecretFields()).toEqual([
       "onebotAccessToken",
       "telegramBotToken",
+      "qqbotAppSecret",
     ])
     expect(seedChannelEnv({})).toEqual({})
     expect(
@@ -47,12 +49,23 @@ describe("CHANNEL_META", () => {
         ONEBOT_WS_URL: "ws://x",
         ONEBOT_ACCESS_TOKEN: "tok",
         TELEGRAM_BOT_TOKEN: "tg",
+        QQBOT_APP_ID: "app",
+        QQBOT_APP_SECRET: "sec",
+        QQBOT_C2C_ENABLED: "true",
       })
     ).toEqual({
       onebotWsUrl: "ws://x",
       onebotAccessToken: "tok",
       telegramBotToken: "tg",
+      qqbotAppId: "app",
+      qqbotAppSecret: "sec",
+      qqbotC2cEnabled: true,
     })
+    expect(
+      seedChannelEnv({
+        QQBOT_C2C_ENABLED: "false",
+      })
+    ).toEqual({ qqbotC2cEnabled: false })
   })
 
   it("parseChannelChatId 按 chatIdFormat 校验", () => {
@@ -64,5 +77,8 @@ describe("CHANNEL_META", () => {
     expect(parseChannelChatId("tg", "-1002816910724")).toBe("-1002816910724")
     expect(parseChannelChatId("tg", "  x ")).toBe("x")
     expect(parseChannelChatId("tg", "   ")).toBeNull()
+    expect(parseChannelChatId("qqbot", "g:abc")).toBe("g:abc")
+    expect(parseChannelChatId("qqbot", "  u:xyz ")).toBe("u:xyz")
+    expect(parseChannelChatId("qqbot", "   ")).toBeNull()
   })
 })

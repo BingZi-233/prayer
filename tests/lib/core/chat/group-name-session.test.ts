@@ -11,6 +11,15 @@ describe("sessionKeyParts", () => {
     })
   })
 
+  it("解析 qqbot 含冒号 chatId", () => {
+    expect(sessionKeyParts("qqbot:g:group-oid:member-oid")).toEqual({
+      groupId: 0,
+      chatId: "g:group-oid",
+      userId: "member-oid",
+      channel: "qqbot",
+    })
+  })
+
   it("解析 qq 三元键与旧两段键", () => {
     expect(sessionKeyParts("qq:187976588:1")).toEqual({
       groupId: 187976588,

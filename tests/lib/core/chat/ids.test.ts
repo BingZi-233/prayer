@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
   makeSessionKey,
   makeDedupeKey,
+  makeChatRef,
   parseSessionKey,
   legacySessionKeyToCanonical,
 } from "@/lib/core/chat/ids"
@@ -30,5 +31,25 @@ describe("session key 编解码", () => {
     expect(parseSessionKey("nope")).toBeNull()
     expect(parseSessionKey("")).toBeNull()
     expect(parseSessionKey("discord:1:2")).toBeNull()
+  })
+
+  it("qqbot 含冒号的 chatId 往返", () => {
+    const groupKey = makeSessionKey("qqbot", "g:group-oid", "member-oid")
+    expect(groupKey).toBe("qqbot:g:group-oid:member-oid")
+    expect(parseSessionKey(groupKey)).toEqual({
+      channel: "qqbot",
+      chatId: "g:group-oid",
+      userId: "member-oid",
+    })
+    const c2cKey = makeSessionKey("qqbot", "u:user-oid", "user-oid")
+    expect(parseSessionKey(c2cKey)).toEqual({
+      channel: "qqbot",
+      chatId: "u:user-oid",
+      userId: "user-oid",
+    })
+    expect(makeChatRef("qqbot", "g:group-oid")).toBe("qqbot:g:group-oid")
+    expect(makeDedupeKey("qqbot", "g:group-oid", "msg-1")).toBe(
+      "qqbot:g:group-oid:msg-1"
+    )
   })
 })

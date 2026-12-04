@@ -32,6 +32,10 @@ function baseCfg(over: Partial<AppConfig> = {}): AppConfig {
     kbPrefetchMaxDistance: 1.0,
     enabledChats: [],
     telegramBotToken: "",
+    qqbotAppId: "",
+    qqbotAppSecret: "",
+    qqbotC2cEnabled: false,
+    qqbotBypassEnabled: false,
     proactiveEnabled: false,
     proactiveScanMs: 60000,
     proactiveSilenceMs: 180000,
@@ -103,6 +107,25 @@ describe("createChannels", () => {
     expect(list).toEqual([qq])
   })
 
+  it("仅 qqbot 凭证 → 注册 qqbot；缺 secret 不注册", () => {
+    const qqbot = stubChannel("qqbot")
+    const list = createChannels(
+      ctx({
+        cfg: baseCfg({ qqbotAppId: "app", qqbotAppSecret: "sec" }),
+        overrides: { qqbot: () => qqbot },
+      })
+    )
+    expect(list).toEqual([qqbot])
+    expect(
+      createChannels(
+        ctx({
+          cfg: baseCfg({ qqbotAppId: "app", qqbotAppSecret: "" }),
+          overrides: { qqbot: () => stubChannel("qqbot") },
+        })
+      )
+    ).toEqual([])
+  })
+
   it("仅 telegramBotToken → 注册 tg", () => {
     const tg = stubChannel("tg")
     const list = createChannels(
@@ -160,8 +183,12 @@ describe("createChannels", () => {
     ).toThrow(/factory-boom/)
   })
 
-  it("DEFAULT_CHANNEL_FACTORIES 含 qq/tg", () => {
-    expect(DEFAULT_CHANNEL_FACTORIES.map((e) => e.id)).toEqual(["qq", "tg"])
+  it("DEFAULT_CHANNEL_FACTORIES 含 qq/tg/qqbot", () => {
+    expect(DEFAULT_CHANNEL_FACTORIES.map((e) => e.id)).toEqual([
+      "qq",
+      "tg",
+      "qqbot",
+    ])
   })
 
   it("默认 qq 工厂在无 override 时用 onebotWsUrl 判定", () => {
@@ -207,6 +234,8 @@ describe("createChannels", () => {
       ...seedChannelEnv({
         ONEBOT_WS_URL: "ws://x",
         TELEGRAM_BOT_TOKEN: "tok",
+        QQBOT_APP_ID: "app",
+        QQBOT_APP_SECRET: "sec",
       }),
     })
     for (const id of CHANNEL_IDS) {
@@ -215,14 +244,15 @@ describe("createChannels", () => {
 
     const qq = stubChannel("qq")
     const tg = stubChannel("tg")
+    const qqbot = stubChannel("qqbot")
     expect(
       createChannels(
         ctx({
           cfg: seeded,
-          overrides: { qq: () => qq, tg: () => tg },
+          overrides: { qq: () => qq, tg: () => tg, qqbot: () => qqbot },
         })
       )
-    ).toEqual([qq, tg])
+    ).toEqual([qq, tg, qqbot])
 
     expect(
       CHANNEL_META.qq.credentialConfigured(baseCfg({ onebotWsUrl: "  " }))

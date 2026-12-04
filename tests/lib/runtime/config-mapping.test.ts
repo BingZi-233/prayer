@@ -36,6 +36,7 @@ const cfg = {
   topicWindowMax: 23,
   topicPromptMax: 24,
   groupPolicies: { "qq:1": { proactiveEnabled: false } },
+  qqbotC2cEnabled: true,
 } as unknown as AppConfig
 
 describe("resolveRuntimeBrand", () => {
@@ -117,6 +118,7 @@ describe("mapAssembleDeps", () => {
       topicWindowMax: 23,
       topicPromptMax: 24,
       groupPolicies: { "qq:1": { proactiveEnabled: false } },
+      qqbotC2cEnabled: true,
     })
   })
 })

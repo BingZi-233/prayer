@@ -55,6 +55,7 @@ export function mapAssembleDeps(
     extraAtQQs: cfg.extraAtQQs,
     enabledChats: parts.enabledChats,
     adminSurface: parts.adminSurface,
+    qqbotC2cEnabled: !!cfg.qqbotC2cEnabled,
     isBypassEnabled: parts.isBypassEnabled,
     agent: parts.agent,
     reflectScanMs: cfg.reflectScanMs,

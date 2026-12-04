@@ -30,6 +30,8 @@ export interface AssembleDeps {
   enabledChats?: ChatRef[]
   /** 管理命令 + 转人工通知面；null/缺省 = 无管理面 */
   adminSurface?: ChatRef | null
+  /** QQ 官方机器人单聊是否放行 */
+  qqbotC2cEnabled?: boolean
   /**
    * per-chat 旁路查询（ChannelRegistry.isBypassEnabled）。
    * 反思 / 主题 / 主动补位共用；缺省恒 true。
@@ -80,6 +82,7 @@ export function assemble(deps: AssembleDeps): () => void {
 
   const enabledChats = deps.enabledChats ?? []
   const adminSurface = deps.adminSurface ?? null
+  const qqbotC2cEnabled = !!deps.qqbotC2cEnabled
 
   const shouldNotifyHandoff = (channel: ChannelId, chatId: string) => {
     const p = getGroupPolicy({ groupPolicies: policies }, channel, chatId)
@@ -137,6 +140,7 @@ export function assemble(deps: AssembleDeps): () => void {
         extraAtQQs: deps.extraAtQQs,
         enabledChats,
         adminSurface,
+        qqbotC2cEnabled,
         supportUrl: deps.supportUrl,
       })
     )
@@ -159,6 +163,7 @@ export function assemble(deps: AssembleDeps): () => void {
         extraAtQQs: deps.extraAtQQs,
         enabledChats,
         adminSurface,
+        qqbotC2cEnabled,
       })
     )
     cleanups.push(
