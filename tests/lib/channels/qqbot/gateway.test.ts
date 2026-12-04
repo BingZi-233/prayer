@@ -224,4 +224,66 @@ describe("QqBotGateway", () => {
     await flush()
     expect(FakeWebSocket.instances.length).toBe(before)
   })
+
+  async function readyGateway(): Promise<{
+    gw: QqBotGateway
+    ws: FakeWebSocket
+  }> {
+    const gw = new QqBotGateway({
+      getToken: async () => "tok",
+      getGatewayUrl: async () => "wss://gw.test/ws",
+      WebSocketCtor: FakeWS,
+    })
+    await gw.start()
+    await flush()
+    const ws = FakeWebSocket.instances[0]!
+    ws.open()
+    ws.receive({ op: 10, d: { heartbeat_interval: 10_000 } })
+    await flush()
+    ws.receive({ op: 0, t: "READY", s: 3, d: { session_id: "sess-1" } })
+    return { gw, ws }
+  }
+
+  it("READY 后立即发首跳,不等满一个周期", async () => {
+    const { gw, ws } = await readyGateway()
+    expect(lastPayload(ws)).toEqual({ op: 1, d: 3 })
+    await gw.stop()
+  })
+
+  it("close 4009 保留 session 走 Resume", async () => {
+    const { gw, ws } = await readyGateway()
+    ws.close(4009, "expired")
+    await vi.advanceTimersByTimeAsync(1000)
+    await flush()
+    const ws2 = FakeWebSocket.instances[1]!
+    ws2.open()
+    ws2.receive({ op: 10, d: { heartbeat_interval: 10_000 } })
+    await flush()
+    expect(lastPayload(ws2)).toMatchObject({ op: 6 })
+    await gw.stop()
+  })
+
+  it("close 4006 丢 session 改走 Identify", async () => {
+    const { gw, ws } = await readyGateway()
+    ws.close(4006, "invalid session")
+    await vi.advanceTimersByTimeAsync(1000)
+    await flush()
+    const ws2 = FakeWebSocket.instances[1]!
+    ws2.open()
+    ws2.receive({ op: 10, d: { heartbeat_interval: 10_000 } })
+    await flush()
+    expect(lastPayload(ws2)).toMatchObject({ op: 2 })
+    await gw.stop()
+  })
+
+  it("close 4915 封禁等致命码不再重连", async () => {
+    const { gw, ws } = await readyGateway()
+    ws.close(4915, "banned")
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flush()
+    expect(FakeWebSocket.instances.length).toBe(1)
+    expect(gw.isConnected()).toBe(false)
+    expect(gw.stats().lastError).toContain("4915")
+    await gw.stop()
+  })
 })

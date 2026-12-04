@@ -19,6 +19,22 @@ const DEFAULT_HEARTBEAT_FACTOR = 3
 const DEFAULT_MIN_LIVENESS_MS = 15_000
 const LRU_MAX = 256
 
+/** 官方错误码表:session 失效,须丢弃 session 改走 Identify */
+function closeNeedsIdentify(code: number): boolean {
+  return code === 4006 || code === 4007 || (code >= 4900 && code <= 4913)
+}
+
+/** 官方错误码表:参数/权限/下架/封禁类,重连无意义 */
+function closeIsFatal(code: number): boolean {
+  return (
+    code === 4001 ||
+    code === 4002 ||
+    (code >= 4010 && code <= 4014) ||
+    code === 4914 ||
+    code === 4915
+  )
+}
+
 export interface QqBotDispatch {
   t: string
   d: unknown
@@ -227,6 +243,17 @@ export class QqBotGateway {
         )
       }
       this.ws = undefined
+      if (closeIsFatal(closeCode)) {
+        // 致命码:不重连,保留 lastError 供后台展示;改配置后重启通道恢复
+        this.lastError = `网关拒绝连接 code=${closeCode},已停止重连`
+        logger.log("error", `[qqbot] ${this.lastError}`)
+        return
+      }
+      if (closeNeedsIdentify(closeCode)) {
+        this.sessionId = undefined
+        this.lastSeq = null
+        this.resumed = false
+      }
       this.scheduleReconnect()
     })
 
@@ -279,6 +306,8 @@ export class QqBotGateway {
         this.backoff = this.initialBackoffMs
         this.setConnected(true)
         this.lastError = undefined
+        // 鉴权成功立即补一跳,避免首跳拖满一个周期触发 4009
+        this.sendHeartbeat(ws)
         return
       }
       if (t === "RESUMED") {
@@ -286,6 +315,7 @@ export class QqBotGateway {
         this.backoff = this.initialBackoffMs
         this.setConnected(true)
         this.lastError = undefined
+        this.sendHeartbeat(ws)
         return
       }
       if (!t) return
