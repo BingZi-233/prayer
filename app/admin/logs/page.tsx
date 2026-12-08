@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import {
   ScrollText,
@@ -13,7 +13,6 @@ import {
   ChevronRight,
   X,
 } from "lucide-react"
-import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   InputGroup,
   InputGroupAddon,
@@ -23,15 +22,27 @@ import {
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { cn } from "@/lib/core/utils"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { DataState, EmptyState } from "@/components/admin/data-state"
+import { MetricRows } from "@/components/admin/stat"
+import { TableShell } from "@/components/admin/table-shell"
+import { RelativeTime } from "@/components/relative-time"
 import { useLiveQuery } from "@/components/admin/use-live-query"
 import { appendLogEntries, asSeqEntries } from "@/lib/core/live/log-merge"
 import type { LiveTopic } from "@/lib/core/live/topics"
 
 const LOGS_TOPICS: readonly LiveTopic[] = ["logs"]
+const INITIAL_VISIBLE_ROWS = 200
+const VISIBLE_STEP = 200
 
 interface Log {
   seq: number
@@ -53,23 +64,10 @@ function chatLabel(l: Log): string {
   return ""
 }
 
-// 级别:Badge 变体 + 行左侧色条 + 标签文字色
 const LEVEL_STYLE = {
-  error: {
-    badge: "destructive" as const,
-    rail: "bg-destructive",
-    text: "text-destructive",
-  },
-  warn: {
-    badge: "secondary" as const,
-    rail: "bg-primary",
-    text: "text-primary",
-  },
-  info: {
-    badge: "outline" as const,
-    rail: "bg-border",
-    text: "text-muted-foreground",
-  },
+  error: { badge: "destructive" as const },
+  warn: { badge: "secondary" as const },
+  info: { badge: "outline" as const },
 }
 const LEVEL_LABEL = {
   info: "信息",
@@ -123,22 +121,12 @@ function rowKey(l: Log): string {
   return `s${l.seq}`
 }
 
-function hasExpandableDetail(l: Log): boolean {
-  return Boolean(
-    l.scope ||
-      l.sessionKey ||
-      chatLabel(l) ||
-      (l.raw && l.raw !== l.msg)
-  )
-}
-
 export default function LogsPage() {
   const { data, error, loading, refresh } = useLiveQuery<Log[]>(
     "/api/logs",
     LOGS_TOPICS,
     { mergeAppend: mergeLogs }
   )
-  // useMemo 固定引用:data 未变时 logs 不变,下游 useMemo 依赖才稳定
   const logs = useMemo(() => data ?? [], [data])
   const [levels, setLevels] = useState<Set<string>>(
     new Set(["info", "warn", "error"])
@@ -147,11 +135,10 @@ export default function LogsPage() {
   const [paused, setPaused] = useState(false)
   const [frozenLogs, setFrozenLogs] = useState<Log[] | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const parentRef = useRef<HTMLDivElement>(null)
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_ROWS)
 
   const activeLogs = paused && frozenLogs ? frozenLogs : logs
 
-  // 暂停期间环形缓冲区继续接收的新日志条数（不顶走当前展开检视的行）
   const bufferedCount = useMemo(() => {
     if (!paused || !frozenLogs || frozenLogs.length === 0) return 0
     const lastFrozenSeq = frozenLogs[frozenLogs.length - 1].seq
@@ -163,7 +150,6 @@ export default function LogsPage() {
     return count
   }, [paused, frozenLogs, logs])
 
-  // level + 搜索过滤;顺序即写入顺序(时间线),不做任何合并
   const shown = useMemo(
     () =>
       activeLogs
@@ -179,26 +165,29 @@ export default function LogsPage() {
     [activeLogs, levels, query]
   )
 
-  const lastShownSeq = shown.length > 0 ? shown[shown.length - 1].seq : -1
+  // 最新日志排在最前，与管理审计「最近终结记录」一致
+  const newestFirst = useMemo(() => [...shown].reverse(), [shown])
+  const visibleRows = useMemo(
+    () => newestFirst.slice(0, visibleLimit),
+    [newestFirst, visibleLimit]
+  )
+  const hasAnyScope = useMemo(
+    () => visibleRows.some((l) => Boolean(l.scope)),
+    [visibleRows]
+  )
+  const hasAnySession = useMemo(
+    () => visibleRows.some((l) => Boolean(chatLabel(l) || l.sessionKey)),
+    [visibleRows]
+  )
 
-  // 虚拟滚动:仅渲染可视区行,变高(展开详情)由 measureElement 自动重测。
-  // 日志全量渲染会卡,虚拟化后 DOM 只保留可视区 + overscan。
-  // tanstack virtual 返回的函数无法被 React Compiler 安全 memo,属已知不兼容库,压掉警告
-  // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer({
-    count: shown.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => 31,
-    overscan: 12,
-    getItemKey: (i) => rowKey(shown[i]),
-  })
-
-  // 追新:按最新一条的 seq 触发(而非仅 shown.length)，解决达 2000 条环形上限后不再追新的问题
-  useEffect(() => {
-    if (!paused && shown.length > 0) {
-      virtualizer.scrollToIndex(shown.length - 1, { align: "end" })
-    }
-  }, [lastShownSeq, shown.length, paused, virtualizer])
+  const warnCount = useMemo(
+    () => activeLogs.filter((l) => l.level === "warn").length,
+    [activeLogs]
+  )
+  const errorCount = useMemo(
+    () => activeLogs.filter((l) => l.level === "error").length,
+    [activeLogs]
+  )
 
   function togglePause() {
     if (paused) {
@@ -229,9 +218,9 @@ export default function LogsPage() {
   }
 
   function copyAll() {
-    const text = shown.map(formatExport).join("\n")
+    const text = newestFirst.map(formatExport).join("\n")
     navigator.clipboard.writeText(text).then(
-      () => toast.success(`已复制 ${shown.length} 条`),
+      () => toast.success(`已复制 ${newestFirst.length} 条`),
       () => toast.error("复制失败")
     )
   }
@@ -240,7 +229,45 @@ export default function LogsPage() {
     <PageShell>
       <PageHeader
         title="运行日志"
-        description={`按时间线逐条输出运行日志，内存保留最近 2000 条，重启后清空。当前 ${shown.length} / ${activeLogs.length} 条${paused ? "（已冻结快照）" : ""}。`}
+        description={`按最近时间倒序展示运行日志，内存保留最近 2000 条，重启后清空${paused ? "（已冻结快照）" : ""}。`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={togglePause}>
+              {paused ? (
+                <Play data-icon="inline-start" />
+              ) : (
+                <Pause data-icon="inline-start" />
+              )}
+              {paused
+                ? `恢复实时${bufferedCount > 0 ? ` (+${bufferedCount})` : ""}`
+                : "暂停刷新"}
+            </Button>
+            <Button variant="outline" onClick={copyAll} disabled={shown.length === 0}>
+              <Copy data-icon="inline-start" />
+              复制
+            </Button>
+          </div>
+        }
+      />
+
+      <MetricRows
+        items={[
+          {
+            label: "可见日志",
+            value: data ? `${shown.length} / ${activeLogs.length}` : "—",
+            hint: "内存环形缓冲区最多保留最近 2000 条。",
+          },
+          {
+            label: "警告",
+            value: data ? warnCount : "—",
+            warn: warnCount > 0,
+          },
+          {
+            label: "错误",
+            value: data ? errorCount : "—",
+            warn: errorCount > 0,
+          },
+        ]}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -249,7 +276,7 @@ export default function LogsPage() {
             <Search />
           </InputGroupAddon>
           <InputGroupInput
-            placeholder="搜索 scope / 群 / 文案…"
+            placeholder="搜索来源 / 群 / 文案…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label="搜索运行日志"
@@ -285,208 +312,150 @@ export default function LogsPage() {
             </Badge>
           )
         })}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={togglePause}>
-            {paused ? (
-              <Play data-icon="inline-start" />
-            ) : (
-              <Pause data-icon="inline-start" />
-            )}
-            {paused
-              ? `继续滚动${bufferedCount > 0 ? ` (+${bufferedCount})` : ""}`
-              : "暂停滚动"}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={copyAll}>
-            <Copy data-icon="inline-start" />
-            复制
-          </Button>
-        </div>
       </div>
 
       <DataState
-          loading={loading}
-          error={error}
-          empty={logs.length === 0}
-          onRetry={refresh}
-          emptyIcon={ScrollText}
-          emptyTitle="暂无日志"
-          emptyDescription="服务运行后会输出日志。"
-          skeleton={<Skeleton className="h-[520px] w-full" />}
-        >
-          {shown.length === 0 ? (
-            <EmptyState
-              icon={SearchX}
-              title="无匹配日志"
-              description="调整级别过滤或搜索关键词。"
-            />
-          ) : (
-            <div className="overflow-hidden rounded-lg border">
-              {/* 列头:与行同宽,列表里也不用猜哪一列是什么 */}
-              <div className="text-muted-foreground flex h-8 shrink-0 items-center gap-3 border-b bg-background pr-3 pl-3.5 text-xs">
-                <span className="w-[4.5rem] shrink-0">时间</span>
-                <span className="w-10 shrink-0">级别</span>
-                <span className="hidden w-40 shrink-0 sm:block">来源</span>
-                <span className="min-w-0 flex-1">内容</span>
-                <span className="size-3.5 shrink-0" />
-              </div>
-              <div
-                ref={parentRef}
-                className="h-[520px] overflow-y-auto font-mono text-xs"
-              >
-                <div
-                  style={{
-                    height: virtualizer.getTotalSize(),
-                    position: "relative",
-                    width: "100%",
-                  }}
-                >
-                  {virtualizer.getVirtualItems().map((vi) => {
-                    const l = shown[vi.index]
-                    const key = rowKey(l)
-                    const open = expanded.has(key)
-                    const s = levelStyle(l.level)
-                    const chat = chatLabel(l)
-                    const expandable = hasExpandableDetail(l)
+        loading={loading}
+        error={error}
+        empty={logs.length === 0}
+        onRetry={refresh}
+        emptyIcon={ScrollText}
+        emptyTitle="暂无日志"
+        emptyDescription="服务运行后会输出日志。"
+        skeleton={<Skeleton className="h-72 w-full" />}
+      >
+        {shown.length === 0 ? (
+          <EmptyState
+            icon={SearchX}
+            title="无匹配日志"
+            description="调整级别过滤或搜索关键词。"
+          />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <TableShell minWidth="min-w-[720px]">
+              <caption className="sr-only">最近运行日志</caption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-24">时间（本地）</TableHead>
+                  <TableHead className="w-16">级别</TableHead>
+                  {hasAnyScope && <TableHead className="w-44">来源</TableHead>}
+                  <TableHead>内容</TableHead>
+                  {hasAnySession && (
+                    <TableHead className="w-52">关联会话</TableHead>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visibleRows.map((l) => {
+                  const key = rowKey(l)
+                  const hasRaw = Boolean(l.raw && l.raw !== l.msg)
+                  const open = expanded.has(key)
+                  const chat = chatLabel(l)
 
-                    return (
-                      <div
-                        key={vi.key}
-                        data-index={vi.index}
-                        ref={virtualizer.measureElement}
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          left: 0,
-                          width: "100%",
-                          transform: `translateY(${vi.start}px)`,
-                        }}
-                        className={cn(
-                          "group/row border-border/50 relative border-b",
-                          open ? "bg-muted/40" : "hover:bg-muted/50"
-                        )}
-                      >
-                        {/* 左侧严重度色条 */}
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute inset-y-0 left-0 w-0.5",
-                            s.rail,
-                            l.level === "info" &&
-                              "opacity-0 group-hover/row:opacity-100"
-                          )}
-                        />
-
-                        <button
-                          type="button"
-                          disabled={!expandable}
-                          onClick={() => expandable && toggleRow(key)}
-                          className={cn(
-                            "flex w-full items-center gap-3 py-1.5 pr-3 pl-3.5 text-left",
-                            expandable ? "cursor-pointer" : "cursor-default"
-                          )}
-                        >
-                          <time
-                            dateTime={new Date(l.ts).toISOString()}
-                            className="text-muted-foreground w-[4.5rem] shrink-0 tabular-nums"
-                          >
-                            {new Date(l.ts).toLocaleTimeString()}
-                          </time>
-
-                          <span
-                            className={cn(
-                              "w-10 shrink-0 text-[0.7rem] font-medium",
-                              s.text
-                            )}
-                          >
-                            {LEVEL_LABEL[
-                              l.level as keyof typeof LEVEL_LABEL
-                            ] ?? l.level}
-                          </span>
-
-                          <span
-                            className="text-muted-foreground hidden w-40 shrink-0 truncate sm:block"
-                            title={l.scope}
-                          >
-                            {l.scope ?? "—"}
-                          </span>
-
-                          <span
-                            className={cn(
-                              "min-w-0 flex-1 truncate",
-                              l.level === "error"
-                                ? "font-medium text-foreground"
-                                : "text-foreground/90"
-                            )}
-                          >
-                            {l.msg}
-                          </span>
-
-                          {expandable ? (
-                            <ChevronRight
+                  return (
+                    <TableRow key={key}>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        <RelativeTime ts={l.ts} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Badge variant={levelStyle(l.level).badge}>
+                          {LEVEL_LABEL[l.level as keyof typeof LEVEL_LABEL] ??
+                            l.level}
+                        </Badge>
+                      </TableCell>
+                      {hasAnyScope && (
+                        <TableCell className="max-w-44 truncate whitespace-nowrap">
+                          {l.scope ? (
+                            <code
+                              title={l.scope}
+                              className="font-mono text-[11px] text-muted-foreground"
+                            >
+                              {l.scope}
+                            </code>
+                          ) : null}
+                        </TableCell>
+                      )}
+                      <TableCell className="max-w-[560px]">
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              title={l.msg}
                               className={cn(
-                                "text-muted-foreground size-3.5 shrink-0 opacity-0 transition-all group-hover/row:opacity-100",
-                                open && "rotate-90 opacity-100"
+                                "min-w-0 flex-1 truncate",
+                                l.level === "error"
+                                  ? "font-medium text-foreground"
+                                  : "text-foreground/90"
                               )}
-                            />
-                          ) : (
-                            <span className="size-3.5 shrink-0" />
-                          )}
-                        </button>
-
-                        {open && expandable ? (
-                          <div className="border-border/60 flex flex-col gap-2 border-t border-dashed py-2.5 pr-3 pl-3.5">
-                            <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
+                            >
                               {l.msg}
-                            </p>
-                            {(() => {
-                              const meta = [
-                                chat ? (["会话", chat] as const) : null,
-                                l.sessionKey
-                                  ? (["session", l.sessionKey] as const)
-                                  : null,
-                              ].filter(Boolean) as ReadonlyArray<
-                                readonly [string, string]
+                            </span>
+                            {hasRaw && (
+                              <button
+                                type="button"
+                                onClick={() => toggleRow(key)}
+                                aria-label={
+                                  open ? "收起原始日志" : "查看原始日志"
+                                }
+                                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground"
                               >
-                              if (meta.length === 0) return null
-                              return (
-                                <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                                  {meta.map(([k, v]) => (
-                                    <span
-                                      key={k}
-                                      className="flex items-center gap-1.5"
-                                    >
-                                      <span className="opacity-55">{k}</span>
-                                      {k === "session" ? (
-                                        <Link
-                                          href={`/admin/sessions?key=${encodeURIComponent(v)}`}
-                                          className="text-primary underline-offset-4 tabular-nums hover:underline"
-                                        >
-                                          {v}
-                                        </Link>
-                                      ) : (
-                                        <span className="text-foreground/80 tabular-nums">
-                                          {v}
-                                        </span>
-                                      )}
-                                    </span>
-                                  ))}
-                                </div>
-                              )
-                            })()}
-                            {l.raw && l.raw !== l.msg ? (
-                              <pre className="bg-muted/80 text-muted-foreground max-h-36 overflow-auto rounded-md p-2.5 text-[0.7rem] leading-relaxed break-all whitespace-pre-wrap">
-                                {l.raw}
-                              </pre>
+                                <ChevronRight
+                                  className={cn(
+                                    "size-3.5 transition-transform",
+                                    open && "rotate-90"
+                                  )}
+                                />
+                              </button>
+                            )}
+                          </div>
+                          {hasRaw && open && (
+                            <pre className="bg-muted/80 text-muted-foreground max-h-40 overflow-auto rounded-md p-2.5 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap">
+                              {l.raw}
+                            </pre>
+                          )}
+                        </div>
+                      </TableCell>
+                      {hasAnySession && (
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          <div className="flex items-center gap-1.5">
+                            {chat ? (
+                              <span className="font-mono text-[11px] text-foreground/80">
+                                {chat}
+                              </span>
+                            ) : null}
+                            {l.sessionKey ? (
+                              <Link
+                                href={`/admin/sessions?key=${encodeURIComponent(l.sessionKey)}`}
+                                className="max-w-32 truncate font-mono text-[11px] text-primary underline-offset-4 hover:underline"
+                              >
+                                {l.sessionKey}
+                              </Link>
                             ) : null}
                           </div>
-                        ) : null}
-                      </div>
-                    )
-                  })}
-                </div>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </TableShell>
+
+            {newestFirst.length > visibleLimit && (
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  当前展示最新 {visibleRows.length} 条，共 {newestFirst.length} 条匹配日志
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setVisibleLimit((n) => n + VISIBLE_STEP)}
+                >
+                  再加载 {Math.min(VISIBLE_STEP, newestFirst.length - visibleLimit)} 条
+                </Button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        )}
       </DataState>
     </PageShell>
   )
