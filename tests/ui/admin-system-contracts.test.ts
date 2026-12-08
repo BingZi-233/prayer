@@ -8,7 +8,7 @@ describe("admin system page contracts", () => {
     const [groupsPage, groupsTable, plugins] = await Promise.all([
       read("app/admin/groups/page.tsx"),
       read("components/admin/groups/group-table.tsx"),
-      read("app/admin/plugins/page.tsx"),
+      read("components/admin/config/plugins-panel.tsx"),
     ])
     const groups = groupsPage + "\n" + groupsTable
 
@@ -22,7 +22,7 @@ describe("admin system page contracts", () => {
     const [groupsPage, groupsTable, plugins] = await Promise.all([
       read("app/admin/groups/page.tsx"),
       read("components/admin/groups/group-table.tsx"),
-      read("app/admin/plugins/page.tsx"),
+      read("components/admin/config/plugins-panel.tsx"),
     ])
     const groups = groupsPage + "\n" + groupsTable
 
@@ -42,7 +42,7 @@ describe("admin system page contracts", () => {
   })
 
   it("preserves plugin lifecycle actions", async () => {
-    const source = await read("app/admin/plugins/page.tsx")
+    const source = await read("components/admin/config/plugins-panel.tsx")
 
     expect(source).toContain('action: p.enabled ? "disable" : "enable"')
     expect(source).toContain('action: "update"')

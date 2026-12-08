@@ -62,6 +62,14 @@ export interface AgentDeps {
    * 超时则 abort 子进程 + 降级(保留已累积文本,否则兜底文案)。默认 180s;<=0 关闭。
    */
   timeoutMs?: number
+  /** 单次 run 最大推理轮数（SDK maxTurns）；默认 20 */
+  maxTurns?: number
+  /** 单次 run 预算上限（USD，SDK maxBudgetUsd）；<=0 不限制 */
+  maxBudgetUsd?: number
+  /** 后台配置额外放行的 MCP 工具全名 */
+  mcpAllowlist?: string[]
+  /** 显式放行的内置宿主工具（如 WebSearch、WebFetch 等） */
+  builtinTools?: string[]
 }
 
 // claude CLI 内置输出风格名(大小写敏感)
@@ -164,6 +172,9 @@ export class Agent {
         prompt: buildPrompt(text, media, kbBlock),
         options: agentQueryOptions({
           abortController,
+          ...(this.deps.builtinTools && this.deps.builtinTools.length > 0
+            ? { tools: this.deps.builtinTools }
+            : {}),
           // 模型由 CLAUDE_CONFIG_DIR 内配置决定,不在此覆盖
           // 用完整自定义 system prompt(不套 claude_code preset):preset 的编码助手人格会
           // 干扰视觉输入(实测带图时模型回"无图"),且本就需靠 prompt 抹掉编码设定 —— 直接替换更干净。
@@ -188,7 +199,14 @@ export class Agent {
             toolName: string,
             input: Record<string, unknown>
           ) => {
-            const decision = toolDecision(toolName, configuredToolAllowlist())
+            const decision = toolDecision(
+              toolName,
+              configuredToolAllowlist(
+                process.env,
+                this.deps.mcpAllowlist,
+                this.deps.builtinTools
+              )
+            )
             if (decision.behavior === "allow") {
               return { behavior: "allow" as const, updatedInput: input }
             }
@@ -206,7 +224,10 @@ export class Agent {
             return decision
           },
           resume: resumeId,
-          maxTurns: 20,
+          maxTurns: this.deps.maxTurns ?? 20,
+          ...(this.deps.maxBudgetUsd && this.deps.maxBudgetUsd > 0
+            ? { maxBudgetUsd: this.deps.maxBudgetUsd }
+            : {}),
           // 强制 default:CLAUDE_CONFIG_DIR/settings.json 里若合了 bypassPermissions,
           // 会整体跳过 canUseTool,让上面的白名单形同虚设 —— 显式钉死模式堵死这个绕过口子
           // (permissionMode / env / settingSources / tools / skills 已由 agentQueryOptions 钉好)

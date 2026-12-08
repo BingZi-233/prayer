@@ -9,11 +9,11 @@ import type { ConfigForm } from "./use-config-form"
 export function SdkSettings({
   cfg,
   updateField,
-}: Pick<ConfigForm, "cfg" | "updateField"> ) {
+}: Pick<ConfigForm, "cfg" | "updateField">) {
   return (
     <SectionCard
-      title="Claude Agent SDK"
-      description="模型与 API 密钥请直接编辑配置目录下的 settings.json，本页仅管理配置路径。"
+      title="Claude Agent SDK 目录"
+      description="指定 settings.json、插件与会话文件所在的配置目录；模型、API 密钥与推理参数请在「模型与 SDK」页签中管理。"
     >
       <FieldGroup>
         <Field>

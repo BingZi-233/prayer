@@ -12,8 +12,6 @@ import {
   Brain,
   Users,
   Zap,
-  Boxes,
-  Puzzle,
   LifeBuoy,
   TrendingUp,
   ShieldCheck,
@@ -73,8 +71,6 @@ const navGroups = [
     items: [
       { href: "/admin/config", label: "配置", icon: Settings },
       { href: "/admin/groups", label: "生效会话", icon: Users },
-      { href: "/admin/capabilities", label: "能力", icon: Boxes },
-      { href: "/admin/plugins", label: "插件", icon: Puzzle },
       { href: "/admin/audit", label: "管理审计", icon: ShieldCheck },
     ],
   },

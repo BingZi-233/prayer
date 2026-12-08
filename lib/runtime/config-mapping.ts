@@ -32,6 +32,11 @@ export function mapAgentDeps(
     supportUrl: cfg.supportUrl,
     concise: cfg.conciseReply,
     kbPrefetch: extras.kbPrefetch,
+    maxTurns: cfg.sdkMaxTurns,
+    timeoutMs: cfg.sdkTimeoutMs,
+    maxBudgetUsd: cfg.sdkMaxBudgetUsd,
+    mcpAllowlist: cfg.mcpAllowlist,
+    builtinTools: cfg.sdkBuiltinTools,
   }
 }
 

@@ -20,6 +20,9 @@ const pageFiles = [
   "app/admin/groups/page.tsx",
   "app/admin/capabilities/page.tsx",
   "app/admin/plugins/page.tsx",
+  "components/admin/config/capabilities-panel.tsx",
+  "components/admin/config/plugins-panel.tsx",
+  "components/admin/config/sdk-panel.tsx",
 ]
 
 describe("admin visual contracts", () => {

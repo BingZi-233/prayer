@@ -17,6 +17,7 @@ import {
   type PluginRollback,
 } from "@/lib/model/plugins/manager"
 import { ok, fail, safeApiError } from "@/lib/core/api"
+import { invalidateCapabilitiesCache } from "@/lib/model/introspect"
 import { readJsonSchema } from "@/lib/core/http-security"
 import { redactSensitive } from "@/lib/core/log-context"
 import { logger } from "@/lib/core/logger"
@@ -188,6 +189,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         rollbackAfterInstall
       )
       if (appliedResponse.status !== 200) return appliedResponse
+      invalidateCapabilitiesCache()
       applied = true
       return NextResponse.json(ok(await m.list()))
     } catch (err) {

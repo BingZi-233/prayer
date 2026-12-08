@@ -84,33 +84,44 @@ const SKILL_TOOL = "Skill"
 // 只放行经过审查的 MCP server/tool；第三方插件新增工具必须显式配置，避免
 // ``mcp__*`` 通配符把安装插件变成模型可任意调用的权限扩大器。
 const DEFAULT_MCP_ALLOWLIST = new Set([CS_KB_TOOL, PACKY_TOOL])
-const MCP_TOOL_NAME = /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_.:-]+$/
+export const MCP_TOOL_NAME = /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_.:-]+$/
 
 /**
  * 返回本进程实际采用的工具白名单。环境变量用于部署时增补已审查 MCP 工具，
- * 但只接受完整的 mcp__server__tool 名称，且不会把空值解释成通配符。
+ * 后台配置也可追加已审查的完整 mcp__server__tool 名称，且不会把空值解释成通配符。
  * Skill 放行只在此处追加,与 isToolAllowed 共用。
  */
 export function configuredToolAllowlist(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  extraTools?: readonly string[],
+  builtinTools?: readonly string[]
 ): Set<string> {
   const out = new Set(DEFAULT_MCP_ALLOWLIST)
   const extra = env.PRAYER_MCP_ALLOWLIST ?? ""
   for (const name of extra.split(/[\s,]+/)) {
     if (MCP_TOOL_NAME.test(name)) out.add(name)
   }
+  for (const name of extraTools ?? []) {
+    if (MCP_TOOL_NAME.test(name)) out.add(name)
+  }
+  for (const name of builtinTools ?? []) {
+    if (name) out.add(name)
+  }
   out.add(SKILL_TOOL)
   return out
 }
 
-// 权限判定:只允许显式 MCP server/tool 白名单与非 MCP 的 Skill；Bash/Read/Web* 等宿主工具一律拒绝。
+// 权限判定:只允许显式 MCP server/tool 白名单、显式启用的内置工具与 Skill；其余一律拒绝。
 export function isToolAllowed(
   toolName: string,
   // 入参占位以匹配 SDK canUseTool 回调签名;当前判定只按工具名,不看入参
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _input: Record<string, unknown>
+  _input: Record<string, unknown>,
+  extraTools?: readonly string[],
+  builtinTools?: readonly string[]
 ): boolean {
-  return configuredToolAllowlist().has(toolName)
+  return configuredToolAllowlist(process.env, extraTools, builtinTools).has(
+    toolName
+  )
 }
 
 // 拒因 message:引导模型停止重试、改走合规路径,避免反复撞被拒工具烧光 maxTurns。
