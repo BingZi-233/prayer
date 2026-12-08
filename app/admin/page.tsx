@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { toast } from "sonner"
-import { RotateCw } from "lucide-react"
+import { RotateCw, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import {
@@ -52,7 +52,17 @@ export default function StatusPage() {
     refresh: refreshUsage,
   } = useLiveQuery<Usage>("/api/usage", USAGE_TOPICS, { acceptData: true })
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [restartOpen, setRestartOpen] = useState(false)
+
+  async function refreshAll() {
+    setRefreshing(true)
+    try {
+      await Promise.all([refreshLive(), refreshUsage({ force: true })])
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   async function restart() {
     setBusy(true)
@@ -100,42 +110,57 @@ export default function StatusPage() {
         title="运行状态"
         description="查看运行状态与今日业务结果。"
         actions={
-          <Dialog
-            open={restartOpen}
-            onOpenChange={(next) => {
-              if (!busy) setRestartOpen(next)
-            }}
-          >
-            <DialogTrigger
-              render={<Button disabled={busy} className="w-full sm:w-auto" />}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => void refreshAll()}
+              disabled={refreshing || busy}
+              aria-busy={refreshing}
             >
-              {busy ? (
+              {refreshing ? (
                 <Spinner data-icon="inline-start" />
               ) : (
-                <RotateCw data-icon="inline-start" />
+                <RefreshCw data-icon="inline-start" />
               )}
-              {busy ? "重启中…" : "重启 Agent"}
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>确认重启 Agent？</DialogTitle>
-                <DialogDescription>
-                  重启会断开当前连接并重新加载服务，进行中的会话可能中断。
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <DialogClose
-                  render={<Button variant="outline" disabled={busy} />}
-                >
-                  取消
-                </DialogClose>
-                <Button onClick={() => void restart()} disabled={busy}>
-                  {busy ? <Spinner data-icon="inline-start" /> : null}
-                  {busy ? "重启中…" : "确认重启"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+              刷新
+            </Button>
+            <Dialog
+              open={restartOpen}
+              onOpenChange={(next) => {
+                if (!busy) setRestartOpen(next)
+              }}
+            >
+              <DialogTrigger
+                render={<Button disabled={busy} className="w-full sm:w-auto" />}
+              >
+                {busy ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <RotateCw data-icon="inline-start" />
+                )}
+                {busy ? "重启中…" : "重启 Agent"}
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>确认重启 Agent？</DialogTitle>
+                  <DialogDescription>
+                    重启会断开当前连接并重新加载服务，进行中的会话可能中断。
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <DialogClose
+                    render={<Button variant="outline" disabled={busy} />}
+                  >
+                    取消
+                  </DialogClose>
+                  <Button onClick={() => void restart()} disabled={busy}>
+                    {busy ? <Spinner data-icon="inline-start" /> : null}
+                    {busy ? "重启中…" : "确认重启"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
         }
       />
 
@@ -175,19 +200,24 @@ export default function StatusPage() {
 
       <TodayMetrics s={s} ov={ov} />
 
-      <UsageCard
-        usage={usage}
-        usageError={usageError}
-        usageLoading={usageLoading}
-        refreshUsage={refreshUsage}
-      />
-
-      <ToolsCard
-        usage={usage}
-        usageError={usageError}
-        usageLoading={usageLoading}
-        refreshUsage={refreshUsage}
-      />
+      <div className="grid items-start gap-4 2xl:grid-cols-12">
+        <div className="min-w-0 2xl:col-span-7">
+          <UsageCard
+            usage={usage}
+            usageError={usageError}
+            usageLoading={usageLoading}
+            refreshUsage={refreshUsage}
+          />
+        </div>
+        <div className="min-w-0 2xl:col-span-5">
+          <ToolsCard
+            usage={usage}
+            usageError={usageError}
+            usageLoading={usageLoading}
+            refreshUsage={refreshUsage}
+          />
+        </div>
+      </div>
 
       {s?.lastError && <LastErrorCard lastError={s.lastError} />}
     </PageShell>
