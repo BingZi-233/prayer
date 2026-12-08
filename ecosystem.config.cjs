@@ -18,11 +18,12 @@ module.exports = {
       exec_mode: "fork",
       autorestart: true,
       max_memory_restart: "1G",
-      // Next 自身加载 .env*;这里兜底 NODE_ENV 与监听地址
+      // Next 自身加载 .env*;这里兜底 NODE_ENV 与端口。
+      // 监听地址不放这里:默认省略 host,由 Node 做双栈。要绑某一地址再设 HOST。
+      // 不要设 HOSTNAME,那是机器名,`pm2 start --update-env` 会把它写进进程。
       env: {
         NODE_ENV: "production",
         PORT: 3000,
-        HOSTNAME: "0.0.0.0",
       },
       error_file: path.join(__dirname, "logs/pm2-error.log"),
       out_file: path.join(__dirname, "logs/pm2-out.log"),
