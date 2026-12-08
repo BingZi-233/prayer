@@ -1,6 +1,13 @@
 import type { ImageInput } from "../../core/chat/events"
+import {
+  encodeImageForModel,
+  IMAGE_DOWNLOAD_MAX_BYTES,
+  MODEL_IMAGE_MAX_BYTES,
+  type FitImageFn,
+} from "../../model/image-fit"
 
-export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024
+export const DEFAULT_MAX_BYTES = MODEL_IMAGE_MAX_BYTES
+const DEFAULT_DOWNLOAD_MAX_BYTES = IMAGE_DOWNLOAD_MAX_BYTES
 const DEFAULT_TIMEOUT_MS = 15_000
 
 export interface TelegramFileInfo {
@@ -14,7 +21,10 @@ export interface DownloadTelegramImageDeps {
   token: string
   fetchFn?: typeof fetch
   maxBytes?: number
+  /** 超过这个才拒绝下载。默认 20MB。 */
+  downloadMaxBytes?: number
   timeoutMs?: number
+  fit?: FitImageFn
 }
 
 const EXT_MIME: Record<string, string> = {
@@ -36,13 +46,15 @@ function mimeFromPath(filePath: string): string | undefined {
 
 /**
  * 按 file_id 下载 Telegram 图片 → ImageInput。
- * 超限 / 超时 / 非 image / HTTP 失败 → 返回 null（调用方跳过）。
+ * 能解码的图一律压成长边 768 的 JPEG 再送模型,用来减少视觉 token。
+ * 超过可下载上限 / 压完仍超限 / 超时 / 非 image / HTTP 失败 → 返回 null。
  */
 export async function downloadTelegramImage(
   fileId: string,
   deps: DownloadTelegramImageDeps
 ): Promise<ImageInput | null> {
   const maxBytes = deps.maxBytes ?? DEFAULT_MAX_BYTES
+  const downloadMaxBytes = deps.downloadMaxBytes ?? DEFAULT_DOWNLOAD_MAX_BYTES
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const fetchFn = deps.fetchFn ?? fetch
 
@@ -53,7 +65,7 @@ export async function downloadTelegramImage(
     return null
   }
 
-  if (info.file_size != null && info.file_size > maxBytes) {
+  if (info.file_size != null && info.file_size > downloadMaxBytes) {
     return null
   }
   const filePath = info.file_path
@@ -66,12 +78,12 @@ export async function downloadTelegramImage(
     const res = await fetchFn(url, { signal: ac.signal })
     if (!res.ok) return null
 
-    // 优先 Content-Length 预检
+    // Content-Length 只挡住明显过大的下载;模型上限之内的原图稍后压缩
     const cl = res.headers.get("content-length")
-    if (cl != null && Number(cl) > maxBytes) return null
+    if (cl != null && Number(cl) > downloadMaxBytes) return null
 
     const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.byteLength > maxBytes) return null
+    if (buf.byteLength > downloadMaxBytes) return null
 
     const ct = res.headers.get("content-type")?.split(";")[0]?.trim()
     const mediaType =
@@ -80,7 +92,10 @@ export async function downloadTelegramImage(
       return null
     }
 
-    return { data: buf.toString("base64"), mediaType }
+    return await encodeImageForModel(buf, mediaType, {
+      maxBytes,
+      fit: deps.fit,
+    })
   } catch {
     return null
   } finally {

@@ -52,6 +52,7 @@
     "react-dom": "19.2.8",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "sharp": "^0.35.6",
     "sonner": "^2.0.8",
     "sqlite-vec": "^0.1.9",
     "tailwind-merge": "^3.6.0",
