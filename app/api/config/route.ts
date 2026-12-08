@@ -9,6 +9,7 @@ import {
   serializeRuntimeMutation,
 } from "@/lib/runtime"
 import { ok, fail, maskConfig, safeApiError } from "@/lib/core/api"
+import { invalidateCapabilitiesCache } from "@/lib/model/introspect"
 import { readJsonSchema } from "@/lib/core/http-security"
 import { logger } from "@/lib/core/logger"
 import { canonicalDbPath } from "@/lib/core/db/shared"
@@ -90,6 +91,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
           // 的 degraded 允许返回成功，由 readiness 探针继续观察。
           const failure = runtimeFailureMessage(status)
           if (failure) throw new Error(failure)
+          invalidateCapabilitiesCache()
           return NextResponse.json(ok(maskConfig(next)))
         } catch (err) {
           let rollbackError: unknown

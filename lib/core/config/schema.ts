@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { CHANNEL_IDS } from "../chat/types"
+import { SDK_BUILTIN_TOOLS } from "./sdk-settings"
 
 /** Node 定时器超过此值会退回 1ms，周期必须同时约束上下限。 */
 const MAX_TIMER_MS = 2 ** 31 - 1
@@ -74,6 +75,7 @@ export const appConfigBaseSchema = z.object({
     .default("多渠道 AI 客服中台"),
   onebotWsUrl: z.string().default(""),
   onebotAccessToken: z.string().default(""),
+  qqEnabled: z.boolean().default(true),
   botQQ: z.number().int().nonnegative().default(0),
   /** 群友 @ 这些客服号时也触发机器人。 */
   extraAtQQs: z.array(z.number().int().positive()).default([]),
@@ -85,10 +87,12 @@ export const appConfigBaseSchema = z.object({
   claudeConfigDir: z.string().default("./data/claude-config"),
   enabledChats: z.array(chatRefSchema).default([]),
   telegramBotToken: z.string().default(""),
+  tgEnabled: z.boolean().default(true),
   /** QQ 官方机器人 AppID（开放平台）。 */
   qqbotAppId: z.string().default(""),
   /** QQ 官方机器人 AppSecret；按密钥字段掩码。 */
   qqbotAppSecret: z.string().default(""),
+  qqbotEnabled: z.boolean().default(true),
   /** 是否接收并回复 QQ 官方机器人单聊（C2C）。 */
   qqbotC2cEnabled: z.boolean().default(false),
   /** 群旁路（反思/主动补位）；需平台开通接收全部群消息。 */
@@ -128,6 +132,28 @@ export const appConfigBaseSchema = z.object({
   topicPromptMax: count.default(40),
   /** USD 日预算；0 不告警。 */
   usageBudgetUsd: z.number().min(0).default(0),
+  /** 单次 Agent 对话最大推理轮数（SDK maxTurns）。 */
+  sdkMaxTurns: safeInteger(1, 100).default(20),
+  /** 单次 Agent 调用硬超时（毫秒）；0 = 关闭超时。 */
+  sdkTimeoutMs: z
+    .union([z.literal(0), safeInteger(5000, MAX_TIMER_MS)])
+    .default(180_000),
+  /** 单次 Agent 调用预算上限（USD，SDK maxBudgetUsd）；0 = 不限。 */
+  sdkMaxBudgetUsd: z.number().min(0).default(0),
+  /** 额外放行的已审查 MCP 工具全名（mcp__server__tool）。 */
+  mcpAllowlist: z
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(
+          /^mcp__[A-Za-z0-9_-]+__[A-Za-z0-9_.:-]+$/,
+          "须为完整 mcp__server__tool 名称"
+        )
+    )
+    .default([]),
+  /** 显式放行的 SDK 内置宿主工具（如 WebSearch、WebFetch、Read 等）。 */
+  sdkBuiltinTools: z.array(z.enum(SDK_BUILTIN_TOOLS)).default([]),
   /** 优先 channel:chatId；读路径兼容历史 QQ 裸群号键。 */
   groupPolicies: groupPoliciesSchema,
 })
@@ -153,12 +179,32 @@ type ParsedAppConfig = z.output<typeof appConfigSchema>
  */
 export type AppConfig = Omit<
   ParsedAppConfig,
-  "brandName" | "brandDescription" | "proactiveCandidateBudget"
+  | "brandName"
+  | "brandDescription"
+  | "qqEnabled"
+  | "tgEnabled"
+  | "qqbotEnabled"
+  | "proactiveCandidateBudget"
+  | "sdkMaxTurns"
+  | "sdkTimeoutMs"
+  | "sdkMaxBudgetUsd"
+  | "mcpAllowlist"
+  | "sdkBuiltinTools"
 > &
   Partial<
     Pick<
       ParsedAppConfig,
-      "brandName" | "brandDescription" | "proactiveCandidateBudget"
+      | "brandName"
+      | "brandDescription"
+      | "qqEnabled"
+      | "tgEnabled"
+      | "qqbotEnabled"
+      | "proactiveCandidateBudget"
+      | "sdkMaxTurns"
+      | "sdkTimeoutMs"
+      | "sdkMaxBudgetUsd"
+      | "mcpAllowlist"
+      | "sdkBuiltinTools"
     >
   >
 export type GroupPolicy = z.output<typeof groupPolicySchema>

@@ -16,6 +16,7 @@ import {
   type PluginRollback,
 } from "@/lib/model/plugins/manager"
 import { ok, fail, safeApiError } from "@/lib/core/api"
+import { invalidateCapabilitiesCache } from "@/lib/model/introspect"
 import {
   emptyBodyFailure,
   readEmptyBody,
@@ -81,6 +82,7 @@ async function applyAndReconfigure(
       { status: 503 }
     )
   }
+  invalidateCapabilitiesCache()
   return NextResponse.json(ok(true))
 }
 
@@ -120,8 +122,9 @@ export async function PATCH(
       if (
         parsed.data.action !== "update" &&
         before.enabled === (parsed.data.action === "enable")
-      )
+      ) {
         return NextResponse.json(ok(true))
+      }
       const r = await m[parsed.data.action](id)
       const rollback: PluginRollback | undefined =
         parsed.data.action === "enable"

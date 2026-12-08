@@ -40,6 +40,7 @@ export type UnitMsKey =
   | "reflectSettleMs"
   | "reflectPromoteMs"
   | "resumeTtlMs"
+  | "sdkTimeoutMs"
 
 /** 配置页的取数和保存边界；区块组件只编辑同一份草稿。 */
 export function useConfigForm() {
@@ -179,20 +180,20 @@ export function useConfigForm() {
     toast.message("已还原未保存的更改")
   }
 
-  async function save() {
-    if (!cfg) return
+  async function save(silentSuccess = false): Promise<boolean> {
+    if (!cfg) return false
     // 校验数值草稿完整性（防止残缺输入如空串、单小数点、非数字静默按旧值落盘）
     for (const [, raw] of Object.entries(rawDrafts)) {
       const trimmed = raw.trim()
       if (trimmed === "" || !Number.isFinite(Number(trimmed))) {
         toast.error("存在未填写完整的数字配置项，请检查后再保存")
-        return
+        return false
       }
     }
     // 管理面校验：已选通道则 chatId 必填
     if (cfg.adminSurface && !cfg.adminSurface.chatId.trim()) {
       toast.error("管理面已选通道但未填会话")
-      return
+      return false
     }
     // TG 管理面但 token 真正为空（非掩码）时仅警告，仍允许保存
     if (
@@ -251,18 +252,23 @@ export function useConfigForm() {
         setQqbotChatDraft("")
         setRawDrafts({})
         setClearedSecrets(new Set())
-        if (savedTg.length === 0 && !data.telegramBotToken) {
-          toast.success("配置已保存并生效")
-        } else if (savedTg.length === 0) {
-          toast.success("配置已保存（TG 生效 Chat 仍为空，@bot 不会应答）")
-        } else {
-          toast.success(`配置已保存并生效（TG ${savedTg.length} 个 chat）`)
+        if (!silentSuccess) {
+          if (savedTg.length === 0 && !data.telegramBotToken) {
+            toast.success("配置已保存并生效")
+          } else if (savedTg.length === 0) {
+            toast.success("配置已保存（TG 生效 Chat 仍为空，@bot 不会应答）")
+          } else {
+            toast.success(`配置已保存并生效（TG ${savedTg.length} 个 chat）`)
+          }
         }
+        return true
       } else {
         toast.error(`保存失败:${r.error}`)
+        return false
       }
     } catch (e) {
       toast.error(`保存失败:${e instanceof Error ? e.message : String(e)}`)
+      return false
     } finally {
       setBusy(false)
     }

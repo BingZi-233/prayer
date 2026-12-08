@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/command"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
 import { SectionCard } from "@/components/admin/section-card"
 import { SecretInput } from "./secret-input"
 
@@ -34,6 +35,7 @@ const roleLabel = (role: "owner" | "admin") =>
 
 export function QqSettings({
   cfg,
+  setCfg,
   updateField,
   fieldValue,
   updateSecret,
@@ -54,6 +56,7 @@ export function QqSettings({
 }: Pick<
   ConfigForm,
   | "cfg"
+  | "setCfg"
   | "updateField"
   | "fieldValue"
   | "updateSecret"
@@ -72,8 +75,25 @@ export function QqSettings({
   | "toggleExtraAt"
   | "groupName"
 >) {
+  const qqEnabled = cfg.qqEnabled !== false
   return (
-    <SectionCard title="QQ 通道" description="OneBot 连接地址与群相关参数。">
+    <SectionCard
+      title="QQ 通道"
+      description="OneBot 连接地址与群相关参数。"
+      action={
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {qqEnabled ? "已启用" : "已停用"}
+          </span>
+          <Switch
+            id="qqEnabled"
+            aria-label="启用 QQ 通道"
+            checked={qqEnabled}
+            onCheckedChange={(v) => setCfg({ ...cfg, qqEnabled: v === true })}
+          />
+        </div>
+      }
+    >
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="onebotWsUrl">WS 地址</FieldLabel>

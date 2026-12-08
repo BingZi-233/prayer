@@ -42,13 +42,18 @@ describe("isToolAllowed", () => {
     expect(isToolAllowed("mcp__whatever", {})).toBe(false)
   })
   it("部署可显式增补合法 MCP 工具名，非法值不会形成通配", () => {
-    const allow = configuredToolAllowlist({
-      NODE_ENV: "test",
-      PRAYER_MCP_ALLOWLIST:
-        "mcp__plugin_internal_server__read_status, mcp__bad value, *",
-    })
+    const allow = configuredToolAllowlist(
+      {
+        NODE_ENV: "test",
+        PRAYER_MCP_ALLOWLIST:
+          "mcp__plugin_internal_server__read_status, mcp__bad value, *",
+      },
+      ["mcp__custom_srv__lookup", "mcp__*"]
+    )
     expect(allow.has("mcp__plugin_internal_server__read_status")).toBe(true)
+    expect(allow.has("mcp__custom_srv__lookup")).toBe(true)
     expect(allow.has("mcp__bad")).toBe(false)
+    expect(allow.has("mcp__*")).toBe(false)
     expect(allow.has("*")).toBe(false)
   })
   it("Bash / Read / WebSearch / WebFetch 禁用", () => {
@@ -65,6 +70,15 @@ describe("isToolAllowed", () => {
     // 联网工具已禁(整页正文入 context,无缓存下每 turn 重发放大成本)
     expect(isToolAllowed("WebSearch", {})).toBe(false)
     expect(isToolAllowed("WebFetch", { url: "https://evil.com/x" })).toBe(false)
+  })
+  it("显式传入 builtinTools 时放行对应内置宿主工具", () => {
+    expect(isToolAllowed("WebSearch", {}, [], ["WebSearch", "WebFetch"])).toBe(
+      true
+    )
+    expect(isToolAllowed("WebFetch", {}, [], ["WebSearch", "WebFetch"])).toBe(
+      true
+    )
+    expect(isToolAllowed("Bash", {}, [], ["WebSearch", "WebFetch"])).toBe(false)
   })
   it("其余工具拒绝", () => {
     expect(isToolAllowed("Write", { file_path: "/x" })).toBe(false)

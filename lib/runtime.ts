@@ -16,7 +16,7 @@ import {
   type ChannelId,
   type ChannelStatus,
 } from "./core/chat/types"
-import { CHANNEL_META } from "./core/chat/channel-meta"
+import { CHANNEL_META, isChannelStartable } from "./core/chat/channel-meta"
 import { ChannelRegistry } from "./channels/registry"
 import { createChannels, type ChannelFactoryContext } from "./channels/factory"
 import { resolveRuntimeChatConfig } from "./core/chat/enabled-chats"
@@ -193,11 +193,18 @@ export class RuntimeManager {
       const agent = builders.makeAgent(cfg, repo)
       const { enabledChats, adminSurface } = resolveRuntimeChatConfig(cfg)
       const requiredChannels = new Set<ChannelId>(
-        enabledChats.map((chat) => chat.channel)
+        enabledChats
+          .map((chat) => chat.channel)
+          .filter((ch) => CHANNEL_META[ch].channelEnabled(cfg))
       )
-      if (adminSurface) requiredChannels.add(adminSurface.channel)
+      if (
+        adminSurface &&
+        CHANNEL_META[adminSurface.channel].channelEnabled(cfg)
+      ) {
+        requiredChannels.add(adminSurface.channel)
+      }
       for (const id of CHANNEL_IDS) {
-        if (CHANNEL_META[id].credentialConfigured(cfg)) requiredChannels.add(id)
+        if (isChannelStartable(id, cfg)) requiredChannels.add(id)
       }
       this.requiredChannels = [...requiredChannels]
 

@@ -49,18 +49,22 @@ export interface Capabilities {
 // 内建宿主工具(Bash/Read/Web* 等)需模型 turn 才被 getContextUsage 上报,零 token probe 看不到,
 // 故补一条规则兜底(不点名任何工具),说明「规则外一律 deny」,避免把新插件工具误当成可用。
 export function buildToolPolicy(
-  liveTools: string[] = []
+  liveTools: string[] = [],
+  extraAllowlist?: readonly string[],
+  builtinTools?: readonly string[]
 ): CapabilityToolPolicy {
   const uniq = [...new Set(liveTools)]
-  const allowRule = [...configuredToolAllowlist()].join("、")
+  const allowRule = [
+    ...configuredToolAllowlist(process.env, extraAllowlist, builtinTools),
+  ].join("、")
   return {
     allowlist: [
       `规则:放行 ${allowRule}`,
-      ...uniq.filter((t) => isToolAllowed(t, {})),
+      ...uniq.filter((t) => isToolAllowed(t, {}, extraAllowlist, builtinTools)),
     ],
     gated: [
       ...uniq
-        .filter((t) => !isToolAllowed(t, {}))
+        .filter((t) => !isToolAllowed(t, {}, extraAllowlist, builtinTools))
         .map((tool) => ({
           tool,
           constraint: "未命中放行规则 → canUseTool 拒绝(deny)",
@@ -144,6 +148,10 @@ async function pollMcpStatus(
 const CACHE_TTL_MS = 60_000
 const capCacheHolder = globalThis as unknown as {
   __capCache?: { at: number; data: Capabilities }
+}
+
+export function invalidateCapabilitiesCache(): void {
+  capCacheHolder.__capCache = undefined
 }
 
 // probe 用到的控制面(Query 的结构子集):真实 SDK Query 与测试桩都收敛到这个形状,
@@ -256,7 +264,11 @@ async function probeUncached(
         argumentHint: s.argumentHint || undefined,
       })),
       mcpServers,
-      toolPolicy: buildToolPolicy(liveTools),
+      toolPolicy: buildToolPolicy(
+        liveTools,
+        cfg.mcpAllowlist,
+        cfg.sdkBuiltinTools
+      ),
       probedAt: now(),
     }
   } finally {

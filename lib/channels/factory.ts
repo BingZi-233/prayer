@@ -1,6 +1,6 @@
 import type { AppConfig } from "../core/config-store"
 import type { Repo } from "../core/db/repo"
-import { CHANNEL_META } from "../core/chat/channel-meta"
+import { isChannelStartable } from "../core/chat/channel-meta"
 import type { Channel, ChannelId } from "../core/chat/types"
 import { QqChannel } from "./qq"
 import { QqBotChannel } from "./qqbot"
@@ -40,7 +40,7 @@ function gatedCreate(
   return {
     id,
     create(ctx) {
-      if (!CHANNEL_META[id].credentialConfigured(ctx.cfg)) return null
+      if (!isChannelStartable(id, ctx.cfg)) return null
       const override = ctx.overrides?.[id]
       if (override) return override(ctx)
       return construct(ctx)

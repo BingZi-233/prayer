@@ -10,6 +10,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
 import { Notice } from "@/components/admin/notice"
 import { SectionCard } from "@/components/admin/section-card"
 import { ChannelDot } from "@/components/channel-dot"
@@ -19,6 +20,7 @@ import type { ConfigForm } from "./use-config-form"
 
 export function TgSettings({
   cfg,
+  setCfg,
   updateSecret,
   clearSecret,
   undoClearSecret,
@@ -36,6 +38,7 @@ export function TgSettings({
 }: Pick<
   ConfigForm,
   | "cfg"
+  | "setCfg"
   | "updateSecret"
   | "clearSecret"
   | "undoClearSecret"
@@ -51,18 +54,29 @@ export function TgSettings({
   | "tgChannel"
   | "tgChatTitle"
 >) {
+  const tgEnabled = cfg.tgEnabled !== false
   return (
     <SectionCard
       title="TG 通道"
       description="Telegram Bot Token 与群相关参数。"
       action={
-        tgChannel ? (
-          <ChannelDot ch={tgChannel} />
-        ) : !tgTokenConfigured ? (
-          <span className="text-xs text-muted-foreground">未配置</span>
-        ) : (
-          <span className="text-xs text-muted-foreground">状态同步中…</span>
-        )
+        <div className="flex items-center gap-3">
+          {!tgEnabled ? (
+            <span className="text-xs text-muted-foreground">已停用</span>
+          ) : tgChannel ? (
+            <ChannelDot ch={tgChannel} />
+          ) : !tgTokenConfigured ? (
+            <span className="text-xs text-muted-foreground">未配置</span>
+          ) : (
+            <span className="text-xs text-muted-foreground">状态同步中…</span>
+          )}
+          <Switch
+            id="tgEnabled"
+            aria-label="启用 TG 通道"
+            checked={tgEnabled}
+            onCheckedChange={(v) => setCfg({ ...cfg, tgEnabled: v === true })}
+          />
+        </div>
       }
     >
       <FieldGroup>
@@ -80,8 +94,7 @@ export function TgSettings({
           />
           <FieldDescription>
             来自
-            @BotFather。已保存的密钥以掩码显示,留空或不改动则保留原值;清空密钥后保存则停用
-            TG 通道。
+            @BotFather。已保存的密钥以掩码显示,留空或不改动则保留原值;如需暂停运行可关闭右上角开关，无需清空密钥。
           </FieldDescription>
           {tgChannel?.lastError ? (
             <p className="mt-1 text-sm text-destructive">
