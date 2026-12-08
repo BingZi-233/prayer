@@ -38,7 +38,9 @@ function SessionsSkeleton() {
 function SessionsInner() {
   const sel = useSessionSelection()
   const [resetting, setResetting] = useState(false)
+  const [resettingOne, setResettingOne] = useState(false)
   const [resuming, setResuming] = useState(false)
+  const [startingHandoff, setStartingHandoff] = useState(false)
   const [confirmStep, setConfirmStep] = useState(0)
   const [resetKey, setResetKey] = useState<string | null>(null)
 
@@ -52,7 +54,7 @@ function SessionsInner() {
         sel.loadSessions
       )
       if (r.ok) {
-        toast.success(`已重开 ${r.data.reset} 个会话`)
+        toast.success(`已重开 ${r.data?.reset ?? 0} 个会话`)
       } else toast.error(`重开失败:${r.error}`)
     } catch (e) {
       toast.error(`重开失败:${e instanceof Error ? e.message : String(e)}`)
@@ -63,6 +65,7 @@ function SessionsInner() {
 
   async function resetOne(key: string) {
     setResetKey(null)
+    setResettingOne(true)
     try {
       const { response: r } = await postSessionAction(
         "reset",
@@ -74,6 +77,26 @@ function SessionsInner() {
       } else toast.error(`重开失败:${r.error}`)
     } catch (e) {
       toast.error(`重开失败:${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setResettingOne(false)
+    }
+  }
+
+  async function startHandoff(key: string) {
+    setStartingHandoff(true)
+    try {
+      const { response: r } = await postSessionAction(
+        "start_handoff",
+        key,
+        sel.loadSessions
+      )
+      if (r.ok) {
+        toast.success("已切入人工接管，暂停该会话 AI 自动答复")
+      } else toast.error(r.error || "切入人工接管失败")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e))
+    } finally {
+      setStartingHandoff(false)
     }
   }
 
@@ -109,7 +132,7 @@ function SessionsInner() {
       <PageHeader
         className="shrink-0"
         title="会话"
-        description="查看群聊对话记录；人工接待中的会话可一键恢复自动答。"
+        description="查看多渠道对话记录；可一键转人工接管暂停 AI 自动答，或恢复人工接待中的会话。"
         actions={
           <>
             <Button
@@ -151,8 +174,13 @@ function SessionsInner() {
             shown={sel.shown}
             list={sel.list}
             stats={sel.stats}
-            loading={sel.sessions === null}
+            loading={sel.listLoading && sel.sessions === null}
+            error={sel.listError}
+            hasData={sel.sessions !== null}
+            onRetry={() => void sel.refresh()}
             filter={sel.filter}
+            channelFilter={sel.channelFilter}
+            setChannelFilter={sel.setChannelFilter}
             query={sel.query}
             setQuery={sel.setQuery}
             setFilterAndUrl={sel.setFilterAndUrl}
@@ -168,6 +196,8 @@ function SessionsInner() {
             activeSess={sel.activeSess}
             keyLabel={sel.keyLabel}
             loading={sel.loading}
+            error={sel.transcriptError}
+            onRetry={sel.retryTranscript}
             msgs={sel.msgs}
             visibleMsgs={sel.visibleMsgs}
             toolCount={sel.toolCount}
@@ -175,6 +205,9 @@ function SessionsInner() {
             setShowTools={sel.setShowTools}
             lastBotText={sel.lastBotText}
             resuming={resuming}
+            startingHandoff={startingHandoff}
+            resettingOne={resettingOne}
+            onStartHandoff={startHandoff}
             onResumeHandoff={resumeHandoff}
             onCopyText={copyText}
             onResetOne={setResetKey}

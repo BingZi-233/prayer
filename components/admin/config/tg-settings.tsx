@@ -10,14 +10,20 @@ import {
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Notice } from "@/components/admin/notice"
 import { SectionCard } from "@/components/admin/section-card"
 import { ChannelDot } from "@/components/channel-dot"
+import { SecretInput } from "./secret-input"
 
 import type { ConfigForm } from "./use-config-form"
 
 export function TgSettings({
   cfg,
-  setCfg,
+  updateSecret,
+  clearSecret,
+  undoClearSecret,
+  isSecretCleared,
+  hasSavedSecret,
   enabledTgIds,
   tgChatDraft,
   setTgChatDraft,
@@ -30,7 +36,11 @@ export function TgSettings({
 }: Pick<
   ConfigForm,
   | "cfg"
-  | "setCfg"
+  | "updateSecret"
+  | "clearSecret"
+  | "undoClearSecret"
+  | "isSecretCleared"
+  | "hasSavedSecret"
   | "enabledTgIds"
   | "tgChatDraft"
   | "setTgChatDraft"
@@ -40,7 +50,7 @@ export function TgSettings({
   | "tgBypassWarn"
   | "tgChannel"
   | "tgChatTitle"
-> ) {
+>) {
   return (
     <SectionCard
       title="TG 通道"
@@ -58,19 +68,20 @@ export function TgSettings({
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="telegramBotToken">Bot Token</FieldLabel>
-          <Input
+          <SecretInput
             id="telegramBotToken"
             value={cfg.telegramBotToken ?? ""}
             placeholder="留空不修改"
-            onChange={(e) =>
-              setCfg({ ...cfg, telegramBotToken: e.target.value })
-            }
-            autoComplete="off"
+            hasSaved={hasSavedSecret("telegramBotToken")}
+            cleared={isSecretCleared("telegramBotToken")}
+            onChange={(v) => updateSecret("telegramBotToken", v)}
+            onClear={() => clearSecret("telegramBotToken")}
+            onUndoClear={() => undoClearSecret("telegramBotToken")}
           />
           <FieldDescription>
             来自
-            @BotFather。已保存的密钥以掩码显示,留空或不改动则保留原值。token
-            为空则不启动 TG 通道。
+            @BotFather。已保存的密钥以掩码显示,留空或不改动则保留原值;清空密钥后保存则停用
+            TG 通道。
           </FieldDescription>
           {tgChannel?.lastError ? (
             <p className="mt-1 text-sm text-destructive">
@@ -78,15 +89,13 @@ export function TgSettings({
             </p>
           ) : null}
           {tgBypassWarn ? (
-            <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
-              旁路已降级(Privacy / bypass 关闭):反思与主动补位可能不可用。请在
-              @BotFather 关闭 Group Privacy Mode 并重新拉 bot 进群。
-              {tgChannel?.detail ? (
-                <span className="ml-1 font-mono text-xs text-muted-foreground">
-                  {tgChannel.detail}
-                </span>
-              ) : null}
-            </p>
+            <div className="mt-2">
+              <Notice
+                variant="warning"
+                title="旁路已降级（Privacy / bypass 关闭）"
+                description={`反思与主动补位可能不可用。请在 @BotFather 关闭 Group Privacy Mode 并重新拉 bot 进群。${tgChannel?.detail ? ` (${tgChannel.detail})` : ""}`}
+              />
+            </div>
           ) : null}
         </Field>
         <Field>
@@ -119,14 +128,21 @@ export function TgSettings({
             <div className="mt-2 flex flex-wrap gap-1">
               {enabledTgIds.map((id) => {
                 const title = tgChatTitle(id)
+                const label = title ? `${title} (${id})` : id
                 return (
                   <Badge
                     key={id}
                     variant="secondary"
+                    render={
+                      <button
+                        type="button"
+                        onClick={() => removeTgChat(id)}
+                        aria-label={`移除生效群 ${label}`}
+                      />
+                    }
                     className="cursor-pointer gap-1"
-                    onClick={() => removeTgChat(id)}
                   >
-                    {title ? `${title} (${id})` : id}
+                    {label}
                     <X className="size-3" />
                   </Badge>
                 )

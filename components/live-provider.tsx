@@ -6,8 +6,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useSyncExternalStore,
 } from "react"
 import { usePathname } from "next/navigation"
+import {
+  getLiveConnectionState,
+  subscribeLiveConnection,
+  type LiveConnectionState,
+} from "@/components/admin/live-socket"
 import { useLiveQuery } from "@/components/admin/use-live-query"
 import type { LiveTopic } from "@/lib/core/live/topics"
 import { DEFAULT_BRAND } from "@/lib/core/brand"
@@ -61,6 +67,11 @@ export type Overview = OverviewSnapshot
 interface Live {
   status: Status | null
   overview: Overview | null
+  statusLoading: boolean
+  overviewLoading: boolean
+  statusError: string | null
+  overviewError: string | null
+  liveState: LiveConnectionState
   lastUpdated: number | null
   /** 立即触发一次状态/总览刷新(推送之外的主动刷新,如重启后) */
   refresh: () => Promise<void>
@@ -72,6 +83,11 @@ const OVERVIEW_TOPICS: readonly LiveTopic[] = ["overview"]
 const LiveCtx = createContext<Live>({
   status: null,
   overview: null,
+  statusLoading: true,
+  overviewLoading: true,
+  statusError: null,
+  overviewError: null,
+  liveState: "idle",
   lastUpdated: null,
   refresh: async () => {},
 })
@@ -82,6 +98,11 @@ export function useLive() {
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const liveState = useSyncExternalStore(
+    subscribeLiveConnection,
+    getLiveConnectionState,
+    () => "idle" as LiveConnectionState
+  )
   // status/overview 走 WS 快照;首屏仍 HTTP
   const statusQuery = useLiveQuery<Status>("/api/status", STATUS_TOPICS, {
     acceptData: true,
@@ -95,6 +116,10 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   )
   const status = statusQuery.data
   const overview = overviewQuery.data
+  const statusLoading = statusQuery.loading
+  const overviewLoading = overviewQuery.loading
+  const statusError = statusQuery.error
+  const overviewError = overviewQuery.error
   const lastUpdated =
     Math.max(statusQuery.updatedAt ?? 0, overviewQuery.updatedAt ?? 0) || null
 
@@ -117,8 +142,28 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   }, [refreshStatus, refreshOverview])
 
   const value = useMemo(
-    () => ({ status, overview, lastUpdated, refresh }),
-    [status, overview, lastUpdated, refresh]
+    () => ({
+      status,
+      overview,
+      statusLoading,
+      overviewLoading,
+      statusError,
+      overviewError,
+      liveState,
+      lastUpdated,
+      refresh,
+    }),
+    [
+      status,
+      overview,
+      statusLoading,
+      overviewLoading,
+      statusError,
+      overviewError,
+      liveState,
+      lastUpdated,
+      refresh,
+    ]
   )
   return <LiveCtx.Provider value={value}>{children}</LiveCtx.Provider>
 }

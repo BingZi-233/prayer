@@ -63,6 +63,16 @@ describe("pickArrayFieldDual", () => {
     expect(r?.items).toEqual([{ faq: "新" }])
   })
 
+  it("正文末尾含 [1] 引用标记时不误当作裸数组劫持结构化对象", () => {
+    const r = pickArrayFieldDual(
+      undefined,
+      `{"items":[{"i":0,"newTitle":"退款时效"}]}\n补充说明：参考知识片段 [1] 与 [2]。`,
+      "items",
+      { allowBareArray: true }
+    )
+    expect(r?.items).toEqual([{ i: 0, newTitle: "退款时效" }])
+  })
+
   it("decisions 不接受裸数组", () => {
     expect(
       pickArrayFieldDual([{ id: 1, promote: true }], "", "decisions", {

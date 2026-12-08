@@ -4,7 +4,7 @@ import { cn } from "@/lib/core/utils"
 import { channelLabel } from "@/lib/core/chat/channel-labels"
 import type { ChannelStatusView } from "@/components/live-provider"
 
-/** 单通道状态点 + 短标签(配置页通道卡片用)。 */
+/** 单通道状态点 + 短标签(配置页通道卡片用)。遵循 DESIGN.md 不使用连续脉冲动画。 */
 export function ChannelDot({
   ch,
   compact,
@@ -25,7 +25,7 @@ export function ChannelDot({
       <span
         className={cn(
           "size-2 shrink-0 rounded-full",
-          on && "animate-pulse bg-primary",
+          on && "bg-primary",
           !on && err && "bg-destructive",
           !on && !err && "bg-muted-foreground/50"
         )}

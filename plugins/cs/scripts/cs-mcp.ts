@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const { runKbSearch, KB_TOOL_DESC } = await import(
     pathToFileURL(join(root, "lib/knowledge/kb.ts")).href
   )
-  const { KB_SEARCH_SQL } = await import(
+  const { KB_SEARCH_SQL, searchKbWithOverfetch } = await import(
     pathToFileURL(join(root, "lib/core/db/kb-sql.ts")).href
   )
   const { canonicalDbPath, databaseOpenPath } = await import(
@@ -83,7 +83,11 @@ async function main(): Promise<void> {
   const stmt = db.prepare(KB_SEARCH_SQL)
   const repo = {
     searchKb: (query: Float32Array, k: number) =>
-      stmt.all(Buffer.from(query.buffer), k),
+      searchKbWithOverfetch(
+        (buf: Buffer, cand: number) => stmt.all(buf, cand),
+        query,
+        k
+      ),
   }
 
   server.registerTool(

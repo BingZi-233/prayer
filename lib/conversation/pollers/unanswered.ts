@@ -65,7 +65,8 @@ function normalizeClassification(
     decision,
     ...(reason === "timeout" ||
     reason === "invalid_output" ||
-    reason === "classifier_error"
+    reason === "classifier_error" ||
+    reason === "sensitive_blocked"
       ? { reason }
       : {}),
   }
@@ -197,6 +198,12 @@ async function scanOnce(d: Resolved): Promise<void> {
       // 只要用户最后一句仍无人应答就兜底。前文多句升序拼进 text 作上下文。
       const byUser = groupByUser(rows)
 
+      const firstTsByUser = new Map<string, number>()
+      for (const r of rows) {
+        if (!firstTsByUser.has(r.userId))
+          firstTsByUser.set(r.userId, r.createdAt)
+      }
+
       let hits = 0
       let candidates = 0
       let capped = false
@@ -204,6 +211,7 @@ async function scanOnce(d: Resolved): Promise<void> {
         userId,
         { text, lastText, questionTs, messageId, rowId },
       ] of byUser) {
+        const firstTs = firstTsByUser.get(userId) ?? questionTs
         if (hits >= d.maxPerScan) {
           capped = true
           break
@@ -245,14 +253,25 @@ async function scanOnce(d: Resolved): Promise<void> {
             questionTs,
             THREAD_OTHER_LINES
           )
+          // 若该用户在当前未答窗口内的连续多句之间没有他人或客服插话(如“怎么接入？”+“有人在吗”)，
+          // 将该用户本窗口连续发言整体放入【当前消息】避免尾句催问被误判为纯寒暄；
+          // 若中间有人插话(如 用户→群管→用户)，则只将最后一句放【当前消息】以保持严格时间序。
+          const hasInterveningSpeaker =
+            firstTs < questionTs &&
+            (messages.some(
+              (m) => m.userId !== userId && m.createdAt > firstTs
+            ) ||
+              botReplies.some((b) => b.createdAt > firstTs))
+          const currentBody = hasInterveningSpeaker ? lastText : text
+          const omitAfter = hasInterveningSpeaker ? questionTs - 1 : firstTs - 1
           promptBody = formatThreadContext(
             assembleThread({
               messages,
               botReplies,
               userId,
-              omitUserAfterTs: questionTs - 1,
+              omitUserAfterTs: omitAfter,
             }),
-            lastText
+            currentBody
           )
         } catch (err) {
           emitErrorSafely({
@@ -363,7 +382,7 @@ async function scanOnce(d: Resolved): Promise<void> {
           })
           continue // 哨兵/空 → 沉默
         }
-        if (result.sessionId) d.store.remember(key, result.sessionId)
+        if (result.sessionId) d.store.rememberProactive(key, result.sessionId)
         const deliveryKey = `proactive:${key}:${questionTs}:${messageId ?? `row:${rowId}`}`
         d.repo.insertProactiveReply(
           channel,

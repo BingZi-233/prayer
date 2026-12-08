@@ -35,6 +35,30 @@ describe("runKbSearch", () => {
     const text = await runKbSearch(repo, fakeEmbed, "无关")
     expect(text).toBe("知识库无相关内容。")
   })
+
+  it("大量待审或已驳回反思占据近邻时仍能扩容命中正式知识库并脱敏", async () => {
+    const fakeEmbed = async () => new Float32Array([1, 0, 0])
+    // 先插入 12 条同向量的待审反思，测试 overfetch 不会被前 5 条全过滤饿死
+    for (let i = 0; i < 12; i++) {
+      repo.insertReflectionEntry(
+        "human-reflection",
+        `待审噪声 ${i}`,
+        `human-reflection:qq:1:${i + 1}`,
+        new Float32Array([1, 0, 0]),
+        { channel: "qq", chatId: "1", question: "q", answer: "a" }
+      )
+    }
+    repo.insertKbEntry(
+      "faq.md",
+      "接入需配置代理(勿提科学上网)与令牌 sk-1234567890abcdef1234",
+      "faq.md",
+      new Float32Array([1, 0, 0])
+    )
+    const text = await runKbSearch(repo, fakeEmbed, "怎么接入")
+    expect(text).toContain("接入需配置代理")
+    expect(text).not.toContain("科学上网")
+    expect(text).not.toContain("sk-1234567890abcdef1234")
+  })
 })
 
 describe("searchBaseKb", () => {

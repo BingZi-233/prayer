@@ -1,7 +1,10 @@
 "use client"
 
-import { RefreshCw, BookOpen, Plus } from "lucide-react"
+import { Suspense, useEffect, useRef } from "react"
+import { useSearchParams } from "next/navigation"
+import { RefreshCw, BookOpen, Plus, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
@@ -13,25 +16,59 @@ import { useKbFiles } from "@/components/admin/kb/use-kb-files"
 import { FileTree } from "@/components/admin/kb/file-tree"
 import { EditorPanel } from "@/components/admin/kb/editor-panel"
 import { FileDialogs } from "@/components/admin/kb/file-dialogs"
+import { KbSearchSheet } from "@/components/admin/kb/kb-search-sheet"
 
 export default function KbPage() {
+  return (
+    <Suspense
+      fallback={
+        <PageShell fill>
+          <Skeleton className="h-12 w-64 shrink-0" />
+          <Skeleton className="min-h-80 flex-1" />
+        </PageShell>
+      }
+    >
+      <KbInner />
+    </Suspense>
+  )
+}
+
+function KbInner() {
   const kb = useKbFiles()
+  const params = useSearchParams()
+  const newTitle = params.get("newTitle")
+  const handledNewTitleRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!newTitle || handledNewTitleRef.current === newTitle) return
+    handledNewTitleRef.current = newTitle
+    const slug = newTitle
+      .trim()
+      .replace(/[\\/:*?"<>|\s]+/g, "-")
+      .slice(0, 40)
+    kb.setCreatePath(`retrieval/faq/${slug || "new-faq"}.md`)
+    kb.setCreateOpen(true)
+  }, [kb, newTitle])
 
   return (
     <PageShell fill>
       <PageHeader
         className="shrink-0"
         title="知识库"
-        description="编辑知识文档。⌘/Ctrl+S 保存；「保存并生效」会写入并重建检索索引。"
+        description="编辑知识文档并验证语义检索效果。⌘/Ctrl+S 保存；「保存并生效」会写入并重建检索索引。"
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => kb.setSearchOpen(true)}>
+              <Search data-icon="inline-start" />
+              检索测试
+            </Button>
             <Button
               variant="outline"
               onClick={() => {
                 kb.setCreatePath(
                   kb.active?.includes("/")
                     ? kb.active.slice(0, kb.active.lastIndexOf("/") + 1)
-                    : ""
+                    : "retrieval/"
                 )
                 kb.setCreateOpen(true)
               }}
@@ -97,6 +134,8 @@ export default function KbPage() {
         list={
           <FileTree
             files={kb.files}
+            filesError={kb.filesError}
+            onRetry={() => void kb.reloadTree()}
             filteredFiles={kb.filteredFiles}
             query={kb.query}
             setQuery={kb.setQuery}
@@ -144,7 +183,7 @@ export default function KbPage() {
               <EmptyState
                 icon={BookOpen}
                 title="未选择文件"
-                description="从左侧选择文档，或点「新建」创建。"
+                description="从左侧选择文档，或点「新建」创建，也可点「检索测试」验证命中效果。"
               />
             </SectionCard>
           )
@@ -166,10 +205,16 @@ export default function KbPage() {
         pendingNav={kb.pendingNav}
         setPendingNav={kb.setPendingNav}
         active={kb.active}
-        onCreate={() => void kb.createFile()}
+        onCreate={() => void kb.createFile(newTitle ?? undefined)}
         onRename={() => void kb.renameFile()}
         onDelete={() => void kb.deleteFile()}
         onConfirmDiscard={kb.confirmDiscard}
+      />
+
+      <KbSearchSheet
+        open={kb.searchOpen}
+        onOpenChange={kb.setSearchOpen}
+        onOpenDoc={kb.requestOpen}
       />
     </PageShell>
   )

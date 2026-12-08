@@ -121,7 +121,10 @@ export function pickArrayFieldDual(
   const text = rawText ?? ""
   if (!text.trim()) return null
 
-  // 完整 JSON 值:取最后一个合法 field / 裸数组
+  // 完整 JSON 值:两遍倒序扫描。
+  // 第一遍优先匹配带目标 field 数组的对象，防止正文末尾出现 `[1]` 等引用标记时
+  // 被单遍扫描误当作裸数组劫持而丢弃前方的合法结构化对象；
+  // 第二遍仅在无任何对象命中且 allowBareArray 为真时回退匹配顶层裸数组。
   const values = extractJsonValues(text)
   for (let i = values.length - 1; i >= 0; i--) {
     const v = values[i]
@@ -137,8 +140,13 @@ export function pickArrayFieldDual(
         source: "text",
       }
     }
-    if (allowBare && Array.isArray(v)) {
-      return { items: v, truncated: false, source: "text" }
+  }
+  if (allowBare) {
+    for (let i = values.length - 1; i >= 0; i--) {
+      const v = values[i]
+      if (Array.isArray(v)) {
+        return { items: v, truncated: false, source: "text" }
+      }
     }
   }
 

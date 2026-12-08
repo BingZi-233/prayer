@@ -13,6 +13,9 @@ import { PageHeader } from "@/components/admin/page-header"
 import { SectionCard } from "@/components/admin/section-card"
 import { ItemCard } from "@/components/admin/item-card"
 import { EmptyState, ErrorState } from "@/components/admin/data-state"
+import { Notice } from "@/components/admin/notice"
+import { RelativeTime } from "@/components/relative-time"
+import { fetchApi } from "@/lib/core/http-client"
 
 interface Tool {
   name: string
@@ -63,12 +66,14 @@ export default function CapabilitiesPage() {
   async function load(refresh = false) {
     setBusy(true)
     try {
-      const r = await fetch(
-        `/api/capabilities${refresh ? "?refresh=1" : ""}`
-      ).then((x) => x.json())
+      const r = await fetchApi<Capabilities>(
+        `/api/capabilities${refresh ? "?refresh=1" : ""}`,
+        { timeoutMs: 60_000 }
+      )
       if (r.ok) {
         setCaps(r.data)
         setErr(null)
+        if (refresh) toast.success("能力探测已刷新")
       } else {
         setErr(r.error)
         if (refresh) toast.error(r.error)
@@ -95,9 +100,18 @@ export default function CapabilitiesPage() {
     <PageShell>
       <PageHeader
         title="能力"
-        description="当前加载的插件、技能、MCP 与工具权限。"
+        description={
+          caps?.probedAt ? (
+            <>
+              当前加载的插件、技能、MCP 与工具权限 · 最近探测{" "}
+              <RelativeTime ts={caps.probedAt} />
+            </>
+          ) : (
+            "当前加载的插件、技能、MCP 与工具权限。"
+          )
+        }
         actions={
-          <Button onClick={() => load(true)} disabled={busy}>
+          <Button onClick={() => void load(true)} disabled={busy}>
             {busy ? (
               <Spinner data-icon="inline-start" />
             ) : (
@@ -108,11 +122,19 @@ export default function CapabilitiesPage() {
         }
       />
 
-      {err && (
+      {err && !caps && (
         <ErrorState
           title="探测失败"
           description={err}
-          onRetry={() => load(true)}
+          onRetry={() => void load(true)}
+        />
+      )}
+
+      {err && caps && (
+        <Notice
+          variant="warning"
+          title="刷新探测失败"
+          description={`${err}（下方保留上次成功探测的数据）`}
         />
       )}
 

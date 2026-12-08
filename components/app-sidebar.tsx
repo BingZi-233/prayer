@@ -59,7 +59,12 @@ const navGroups = [
     label: "知识",
     items: [
       { href: "/admin/kb", label: "知识库", icon: BookOpen },
-      { href: "/admin/reflection", label: "反思", icon: Brain },
+      {
+        href: "/admin/reflection",
+        label: "反思",
+        icon: Brain,
+        badge: "reflection" as const,
+      },
       { href: "/admin/ranking", label: "问题排行", icon: TrendingUp },
     ],
   },
@@ -122,6 +127,12 @@ export function AppSidebar() {
                         (overview?.humanSessions ?? 0) > 0 && (
                           <SidebarMenuBadge className="text-destructive">
                             {overview!.humanSessions}
+                          </SidebarMenuBadge>
+                        )}
+                      {badge === "reflection" &&
+                        (overview?.reflectionPendingCount ?? 0) > 0 && (
+                          <SidebarMenuBadge className="text-primary">
+                            {overview!.reflectionPendingCount}
                           </SidebarMenuBadge>
                         )}
                     </SidebarMenuItem>

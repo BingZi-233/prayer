@@ -7,12 +7,13 @@ import {
   wrapUntrustedUserText,
 } from "../model/sanitize-input"
 import { resolveBrand, type BrandInput } from "../core/brand"
+import { fallbackDeterministicIntent, type Intent } from "./judges/intent-guard"
 
 // 面向多渠道客服 bot 的入站意图分类。只用于在 orchestrator 前置硬拦「套取类」滥用:
 //   bulk_export —— 索要整库/大批量导出(全部售后/订单/模型/计费、指定超长字数)
 //   meta_probe  —— 刺探 system prompt / 内部规则 / 工具名 / 越权改设定
 // 其余一切(正常客服问题、闲聊、无关、写代码请求)一律 normal,交给 agent 按人格处理。
-export type Intent = "normal" | "bulk_export" | "meta_probe"
+export type { Intent }
 
 // 命中即拦截的意图集(orchestrator 消费)
 export const BLOCKED_INTENTS: ReadonlySet<Intent> = new Set<Intent>([
@@ -63,8 +64,8 @@ function parseIntent(s: string): Intent {
 }
 
 /**
- * 分类 LLM 硬超时:超时 fail-open 归 normal。主链路由 orchestrator 的 15s 竞速先生效;
- * 此值兜底其它直接调用方。不 abort,挂起的 query 仅被放弃等待。
+ * 分类 LLM 硬超时:超时 fail-open 归 normal。主链路由 orchestrator 的 15s 竞速先生效
+ * 并通过 withAbort 取消底层子进程;此值兜底其它直接调用方。
  */
 const DEFAULT_INTENT_TIMEOUT_MS = 30_000
 
@@ -75,17 +76,26 @@ export interface IntentClassifierDeps {
   timeoutMs?: number
 }
 
-export type IntentClassifier = (text: string) => Promise<Intent>
+export type IntentClassifier = ((text: string) => Promise<Intent>) & {
+  /** 支持外部 AbortController 的可取消分类入口(单参签名保留给测试 spy 兼容) */
+  withAbort?: (
+    text: string,
+    abortController: AbortController
+  ) => Promise<Intent>
+}
 
-// 构建分类器。fail-open:分类调用出错或输出无法解析 → normal,绝不因分类器抖动误伤真实用户
-// (滥用偶尔漏网可接受 —— agent 的 system prompt 是第二道防线)。
+// 构建分类器。fail-open:分类调用出错或输出无法解析 → normal(确定性高危除外)
 export function makeIntentClassifier(
   deps: IntentClassifierDeps = {}
 ): IntentClassifier {
   const queryFn = deps.queryFn ?? sdkQuery
   const timeoutMs = deps.timeoutMs ?? DEFAULT_INTENT_TIMEOUT_MS
   const systemPrompt = buildIntentSystem(deps.brand)
-  return async (text: string): Promise<Intent> => {
+
+  const run = async (
+    text: string,
+    abortController?: AbortController
+  ): Promise<Intent> => {
     if (!text.trim()) return "normal"
     try {
       const { text: out } = await runModelTask({
@@ -94,10 +104,18 @@ export function makeIntentClassifier(
         prompt: wrapUntrustedUserText(text),
         timeoutMs,
         queryFn,
+        abortController,
       })
       return parseIntent(out)
     } catch {
-      return "normal"
+      return fallbackDeterministicIntent(text) === "meta_probe"
+        ? "meta_probe"
+        : "normal"
     }
   }
+
+  const fn: IntentClassifier = (text: string) => run(text)
+  fn.withAbort = (text: string, controller: AbortController) =>
+    run(text, controller)
+  return fn
 }

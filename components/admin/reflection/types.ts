@@ -1,12 +1,15 @@
-// reflection 页共享的视图类型(/api/reflection 系列的响应形状)。
-// 放 components/ 而非 app/:页面与区块组件都要用,不能反过来让区块组件 import app/。
-interface GroupRow {
+import type { ChannelId } from "@/lib/core/chat/types"
+
+export interface GroupRow {
+  channel?: ChannelId
+  chatId?: string
   groupId: number
   cursor: number
   lagMs: number | null
   bufferCount: number
   sedimentedCount: number
 }
+
 export interface Entry {
   id: number
   content: string
@@ -24,6 +27,7 @@ export interface Entry {
   reviewAttempts?: number
   reviewNote?: string | null
 }
+
 // 单条条目全文(/api/reflection/entries/[id] 的响应),列表只带预览截断
 export interface EntryDetail {
   id: number

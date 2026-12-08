@@ -2,6 +2,7 @@
 
 import {
   Save,
+  RotateCcw,
   Cable,
   MessageSquareText,
   Brain,
@@ -51,6 +52,14 @@ export default function ConfigPage() {
     setCfg,
     updateField,
     fieldValue,
+    unitValue,
+    updateUnitMs,
+    updateSecret,
+    clearSecret,
+    undoClearSecret,
+    isSecretCleared,
+    hasSavedSecret,
+    resetDraft,
     groups,
     groupsLoading,
     admins,
@@ -94,14 +103,27 @@ export default function ConfigPage() {
         title="配置"
         description="按用途整理品牌、渠道、对话策略与系统参数。修改后保存即生效。"
         actions={
-          <Button onClick={save} disabled={busy || !cfg}>
-            {busy ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <Save data-icon="inline-start" />
+          <div className="flex flex-wrap items-center gap-2">
+            {dirty && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={resetDraft}
+                disabled={busy}
+              >
+                <RotateCcw data-icon="inline-start" />
+                放弃更改
+              </Button>
             )}
-            {busy ? "保存中…" : "保存并生效"}
-          </Button>
+            <Button onClick={save} disabled={busy || !cfg}>
+              {busy ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <Save data-icon="inline-start" />
+              )}
+              {busy ? "保存中…" : "保存并生效"}
+            </Button>
+          </div>
         }
       />
 
@@ -146,6 +168,11 @@ export default function ConfigPage() {
                 cfg={cfg}
                 updateField={updateField}
                 fieldValue={fieldValue}
+                updateSecret={updateSecret}
+                clearSecret={clearSecret}
+                undoClearSecret={undoClearSecret}
+                isSecretCleared={isSecretCleared}
+                hasSavedSecret={hasSavedSecret}
                 groups={groups}
                 groupsLoading={groupsLoading}
                 admins={admins}
@@ -159,7 +186,11 @@ export default function ConfigPage() {
               />
               <TgSettings
                 cfg={cfg}
-                setCfg={setCfg}
+                updateSecret={updateSecret}
+                clearSecret={clearSecret}
+                undoClearSecret={undoClearSecret}
+                isSecretCleared={isSecretCleared}
+                hasSavedSecret={hasSavedSecret}
                 enabledTgIds={enabledTgIds}
                 tgChatDraft={tgChatDraft}
                 setTgChatDraft={setTgChatDraft}
@@ -173,6 +204,11 @@ export default function ConfigPage() {
               <QqBotSettings
                 cfg={cfg}
                 setCfg={setCfg}
+                updateSecret={updateSecret}
+                clearSecret={clearSecret}
+                undoClearSecret={undoClearSecret}
+                isSecretCleared={isSecretCleared}
+                hasSavedSecret={hasSavedSecret}
                 enabledQqBotIds={enabledQqBotIds}
                 qqbotChatDraft={qqbotChatDraft}
                 setQqbotChatDraft={setQqbotChatDraft}
@@ -192,12 +228,18 @@ export default function ConfigPage() {
                 updateField={updateField}
                 fieldValue={fieldValue}
               />
-              <SessionSettings cfg={cfg} setCfg={setCfg} />
+              <SessionSettings
+                cfg={cfg}
+                unitValue={unitValue}
+                updateUnitMs={updateUnitMs}
+              />
               <ProactiveSettings
                 cfg={cfg}
                 setCfg={setCfg}
                 updateField={updateField}
                 fieldValue={fieldValue}
+                unitValue={unitValue}
+                updateUnitMs={updateUnitMs}
               />
             </SettingsGrid>
           </TabsContent>
@@ -212,9 +254,10 @@ export default function ConfigPage() {
               />
               <ReflectSettings
                 cfg={cfg}
-                setCfg={setCfg}
                 updateField={updateField}
                 fieldValue={fieldValue}
+                unitValue={unitValue}
+                updateUnitMs={updateUnitMs}
               />
               <NotifySettings cfg={cfg} setCfg={setCfg} />
             </SettingsGrid>
@@ -234,14 +277,26 @@ export default function ConfigPage() {
           <span className="text-muted-foreground">
             有未保存的改动,保存后立即生效。
           </span>
-          <Button size="sm" onClick={save} disabled={busy || !cfg}>
-            {busy ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <Save data-icon="inline-start" />
-            )}
-            {busy ? "保存中…" : "保存并生效"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={resetDraft}
+              disabled={busy}
+            >
+              <RotateCcw data-icon="inline-start" />
+              放弃更改
+            </Button>
+            <Button size="sm" onClick={save} disabled={busy || !cfg}>
+              {busy ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <Save data-icon="inline-start" />
+              )}
+              {busy ? "保存中…" : "保存并生效"}
+            </Button>
+          </div>
         </div>
       )}
     </PageShell>

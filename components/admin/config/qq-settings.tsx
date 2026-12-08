@@ -25,6 +25,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { SectionCard } from "@/components/admin/section-card"
+import { SecretInput } from "./secret-input"
 
 import type { ConfigForm } from "./use-config-form"
 
@@ -35,6 +36,11 @@ export function QqSettings({
   cfg,
   updateField,
   fieldValue,
+  updateSecret,
+  clearSecret,
+  undoClearSecret,
+  isSecretCleared,
+  hasSavedSecret,
   groups,
   groupsLoading,
   admins,
@@ -50,6 +56,11 @@ export function QqSettings({
   | "cfg"
   | "updateField"
   | "fieldValue"
+  | "updateSecret"
+  | "clearSecret"
+  | "undoClearSecret"
+  | "isSecretCleared"
+  | "hasSavedSecret"
   | "groups"
   | "groupsLoading"
   | "admins"
@@ -60,7 +71,7 @@ export function QqSettings({
   | "adminLabel"
   | "toggleExtraAt"
   | "groupName"
-> ) {
+>) {
   return (
     <SectionCard title="QQ 通道" description="OneBot 连接地址与群相关参数。">
       <FieldGroup>
@@ -75,14 +86,18 @@ export function QqSettings({
         </Field>
         <Field>
           <FieldLabel htmlFor="onebotAccessToken">Access Token</FieldLabel>
-          <Input
+          <SecretInput
             id="onebotAccessToken"
             value={cfg.onebotAccessToken}
             placeholder="留空不修改"
-            onChange={(e) => updateField("onebotAccessToken", e.target.value)}
+            hasSaved={hasSavedSecret("onebotAccessToken")}
+            cleared={isSecretCleared("onebotAccessToken")}
+            onChange={(v) => updateSecret("onebotAccessToken", v)}
+            onClear={() => clearSecret("onebotAccessToken")}
+            onUndoClear={() => undoClearSecret("onebotAccessToken")}
           />
           <FieldDescription>
-            已保存的密钥以掩码显示,留空或不改动则保留原值。
+            已保存的密钥以掩码显示,留空或不改动则保留原值;如需移除请点「清空密钥」。
           </FieldDescription>
         </Field>
         <Field>
@@ -151,8 +166,14 @@ export function QqSettings({
                     <Badge
                       key={id}
                       variant="secondary"
+                      render={
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(id)}
+                          aria-label={`移除生效群 ${groupName(id)}`}
+                        />
+                      }
                       className="cursor-pointer gap-1"
-                      onClick={() => toggleGroup(id)}
                     >
                       {groupName(id)}
                       <X className="size-3" />
@@ -241,8 +262,14 @@ export function QqSettings({
                     <Badge
                       key={qq}
                       variant="secondary"
+                      render={
+                        <button
+                          type="button"
+                          onClick={() => toggleExtraAt(qq)}
+                          aria-label={`移除管理员 ${adminLabel(qq)}`}
+                        />
+                      }
                       className="cursor-pointer gap-1"
-                      onClick={() => toggleExtraAt(qq)}
                     >
                       {adminLabel(qq)}
                       <X className="size-3" />

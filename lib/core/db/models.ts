@@ -106,12 +106,18 @@ export interface ToolUsage {
 export interface DailyToolUsage extends ToolUsage {
   site: string
 }
+export type SessionMode =
+  "bot_idle" | "bot_processing" | "handoff_waiting" | "handoff_active"
+
 export interface SessionSummary {
   key: string
   sessionId: string | null
   active: boolean
+  mode: SessionMode
+  epoch: number
   humanMode: boolean
   humanSince: number | null
+  lastAdminAt: number | null
   lastQuestion: string | null
   updatedAt: number
 }

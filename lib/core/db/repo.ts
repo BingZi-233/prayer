@@ -66,6 +66,27 @@ export class Repo {
   }
 
   // 会话状态与续接指针；不负责消息缓冲和工单生命周期。
+  getSessionState(...args: Parameters<SessionsRepository["getSessionState"]>) {
+    return this.sessions.getSessionState(...args)
+  }
+  beginTurn(...args: Parameters<SessionsRepository["beginTurn"]>) {
+    return this.sessions.beginTurn(...args)
+  }
+  completeTurnIfEpoch(
+    ...args: Parameters<SessionsRepository["completeTurnIfEpoch"]>
+  ) {
+    return this.sessions.completeTurnIfEpoch(...args)
+  }
+  setProactiveSessionId(
+    ...args: Parameters<SessionsRepository["setProactiveSessionId"]>
+  ) {
+    return this.sessions.setProactiveSessionId(...args)
+  }
+  recordAdminChatActivity(
+    ...args: Parameters<SessionsRepository["recordAdminChatActivity"]>
+  ) {
+    return this.sessions.recordAdminChatActivity(...args)
+  }
   setSessionId(...args: Parameters<SessionsRepository["setSessionId"]>) {
     return this.sessions.setSessionId(...args)
   }

@@ -23,6 +23,8 @@ import { countFiles, type TreeNode } from "./tree"
 
 interface FileTreeProps {
   files: string[] | null
+  filesError?: string | null
+  onRetry?: () => void
   filteredFiles: string[]
   query: string
   setQuery: (q: string) => void
@@ -38,6 +40,8 @@ interface FileTreeProps {
 
 export function FileTree({
   files,
+  filesError,
+  onRetry,
   filteredFiles,
   query,
   setQuery,
@@ -162,7 +166,9 @@ export function FileTree({
       </InputGroup>
 
       <DataState
-        loading={files === null}
+        loading={files === null && !filesError}
+        error={files === null ? filesError : null}
+        onRetry={onRetry}
         empty={filteredFiles.length === 0}
         emptyIcon={FileText}
         emptyTitle={files?.length === 0 ? "暂无文档" : "无匹配"}

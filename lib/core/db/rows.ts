@@ -68,6 +68,11 @@ export interface SessionRow {
   human_mode: number
   human_since: number | null
   last_question: string | null
+  mode?: string
+  epoch?: number
+  last_user_at?: number | null
+  last_bot_reply_at?: number | null
+  last_admin_at?: number | null
   updated_at: number
 }
 

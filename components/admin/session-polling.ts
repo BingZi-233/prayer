@@ -1,3 +1,5 @@
+import { fetchApi } from "@/lib/core/http-client"
+
 export function commitIfMounted<T>(
   value: T,
   isMounted: () => boolean,
@@ -42,10 +44,12 @@ export async function refreshAfterAction<T>(
   return loadSessions()
 }
 
-type SessionAction = "reset_all" | "reset" | "resume_handoff"
-type SessionActionResponse = {
+export type SessionAction =
+  "reset_all" | "reset" | "start_handoff" | "resume_handoff"
+
+export type SessionActionResponse = {
   ok: boolean
-  data: { reset?: number }
+  data?: { reset?: number; handedOff?: number; resumed?: number }
   error?: string
   [key: string]: unknown
 }
@@ -54,22 +58,29 @@ export async function postSessionAction<T>(
   action: SessionAction,
   key: string | undefined,
   loadSessions: () => Promise<T>,
-  fetcher: (
+  fetcher?: (
     input: string,
     init: RequestInit
   ) => Promise<{
     json(): Promise<SessionActionResponse>
-  }> = fetch
+  }>
 ): Promise<{
   response: SessionActionResponse
   refreshed: T | null
 }> {
   const body = key === undefined ? { action } : { action, key }
-  const response = await fetcher("/api/sessions", {
+  const init: RequestInit = {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-  }).then((res) => res.json())
+  }
+  const response: SessionActionResponse = fetcher
+    ? await fetcher("/api/sessions", init).then((res) => res.json())
+    : ((await fetchApi<{
+        reset?: number
+        handedOff?: number
+        resumed?: number
+      }>("/api/sessions", init)) as SessionActionResponse)
   const refreshed = await refreshAfterAction(response, loadSessions)
   return { response, refreshed }
 }

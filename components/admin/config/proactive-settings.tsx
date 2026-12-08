@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { SectionCard } from "@/components/admin/section-card"
 
-import { msToSec, secToMs } from "./form-values"
+import { msToSec } from "./form-values"
 import type { ConfigForm } from "./use-config-form"
 
 export function ProactiveSettings({
@@ -18,7 +18,12 @@ export function ProactiveSettings({
   setCfg,
   updateField,
   fieldValue,
-}: Pick<ConfigForm, "cfg" | "setCfg" | "updateField" | "fieldValue">) {
+  unitValue,
+  updateUnitMs,
+}: Pick<
+  ConfigForm,
+  "cfg" | "setCfg" | "updateField" | "fieldValue" | "unitValue" | "updateUnitMs"
+>) {
   return (
     <SectionCard
       title="主动回复"
@@ -36,15 +41,16 @@ export function ProactiveSettings({
           <FieldLabel htmlFor="proactiveEnabled">启用主动回复(全局)</FieldLabel>
         </Field>
         <Field>
-          <FieldLabel>静默阈值(秒)</FieldLabel>
+          <FieldLabel htmlFor="proactiveSilenceSec">静默阈值(秒)</FieldLabel>
           <Input
+            id="proactiveSilenceSec"
             inputMode="numeric"
-            value={msToSec(cfg.proactiveSilenceMs)}
+            value={unitValue(
+              "proactiveSilenceMs",
+              msToSec(cfg.proactiveSilenceMs)
+            )}
             onChange={(e) =>
-              setCfg({
-                ...cfg,
-                proactiveSilenceMs: secToMs(e.target.value),
-              })
+              updateUnitMs("proactiveSilenceMs", e.target.value, 1_000)
             }
           />
           <FieldDescription>
@@ -52,15 +58,13 @@ export function ProactiveSettings({
           </FieldDescription>
         </Field>
         <Field>
-          <FieldLabel>扫描间隔(秒)</FieldLabel>
+          <FieldLabel htmlFor="proactiveScanSec">扫描间隔(秒)</FieldLabel>
           <Input
+            id="proactiveScanSec"
             inputMode="numeric"
-            value={msToSec(cfg.proactiveScanMs)}
+            value={unitValue("proactiveScanMs", msToSec(cfg.proactiveScanMs))}
             onChange={(e) =>
-              setCfg({
-                ...cfg,
-                proactiveScanMs: secToMs(e.target.value),
-              })
+              updateUnitMs("proactiveScanMs", e.target.value, 1_000)
             }
           />
           <FieldDescription>

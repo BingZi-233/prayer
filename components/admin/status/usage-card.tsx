@@ -85,15 +85,9 @@ export function UsageCard({
                 <TableHead>调用点</TableHead>
                 <TableHead className="text-right">次数</TableHead>
                 <TableHead className="text-right">命中率</TableHead>
-                <TableHead className="hidden text-right sm:table-cell">
-                  缓存命中/写入
-                </TableHead>
-                <TableHead className="hidden text-right md:table-cell">
-                  未缓存输入
-                </TableHead>
-                <TableHead className="hidden text-right md:table-cell">
-                  输出
-                </TableHead>
+                <TableHead className="text-right">缓存命中/写入</TableHead>
+                <TableHead className="text-right">未缓存输入</TableHead>
+                <TableHead className="text-right">输出</TableHead>
                 <TableHead className="text-right">成本($)</TableHead>
               </TableRow>
             </TableHeader>
@@ -113,16 +107,16 @@ export function UsageCard({
                       {pct(r.hitRatio)}
                     </Badge>
                   </TableCell>
-                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                  <TableCell className="text-right tabular-nums">
                     {kfmt(r.cacheRead)} / {kfmt(r.cacheCreation)}
                     <div className="text-xs text-muted-foreground">
                       均 {kfmt(r.cacheRead / Math.max(r.count, 1))}
                     </div>
                   </TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell">
+                  <TableCell className="text-right tabular-nums">
                     <TokenCell total={r.input} count={r.count} />
                   </TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell">
+                  <TableCell className="text-right tabular-nums">
                     <TokenCell total={r.output} count={r.count} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
@@ -138,7 +132,7 @@ export function UsageCard({
                 <TableCell className="text-right">
                   <Badge variant="secondary">{pct(usage.total.hitRatio)}</Badge>
                 </TableCell>
-                <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                <TableCell className="text-right tabular-nums">
                   {kfmt(usage.total.cacheRead)} /{" "}
                   {kfmt(usage.total.cacheCreation)}
                   <div className="text-xs font-normal text-muted-foreground">
@@ -148,13 +142,13 @@ export function UsageCard({
                     )}
                   </div>
                 </TableCell>
-                <TableCell className="hidden text-right tabular-nums md:table-cell">
+                <TableCell className="text-right tabular-nums">
                   <TokenCell
                     total={usage.total.input}
                     count={usage.total.count}
                   />
                 </TableCell>
-                <TableCell className="hidden text-right tabular-nums md:table-cell">
+                <TableCell className="text-right tabular-nums">
                   <TokenCell
                     total={usage.total.output}
                     count={usage.total.count}

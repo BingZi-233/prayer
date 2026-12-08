@@ -1,12 +1,25 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { toast } from "sonner"
 import { Puzzle, Plus, RotateCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import {
   TableBody,
   TableCell,
@@ -26,7 +39,9 @@ import {
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { SectionCard } from "@/components/admin/section-card"
-import { EmptyState, ErrorState } from "@/components/admin/data-state"
+import { DataState } from "@/components/admin/data-state"
+import { Notice } from "@/components/admin/notice"
+import { fetchApi, type ApiResponse } from "@/lib/core/http-client"
 
 interface Plugin {
   id: string
@@ -36,21 +51,34 @@ interface Plugin {
   installPath: string
 }
 
+const EMPTY_FORM = {
+  source: "github",
+  repoOrPath: "",
+  marketplaceName: "",
+  pluginName: "",
+}
+
 export default function PluginsPage() {
   const [plugins, setPlugins] = useState<Plugin[]>([])
+  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [installing, setInstalling] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const [form, setForm] = useState({
-    source: "github",
-    repoOrPath: "",
-    marketplaceName: "",
-    pluginName: "",
-  })
+  const [removingPlugin, setRemovingPlugin] = useState<Plugin | null>(null)
+  const [form, setForm] = useState(EMPTY_FORM)
 
   async function load() {
-    const r = await fetch("/api/plugins").then((x) => x.json())
-    if (r.ok) setPlugins(r.data)
-    else setErr(r.error)
+    try {
+      const r = await fetchApi<Plugin[]>("/api/plugins")
+      if (r.ok) {
+        setPlugins(r.data)
+        setErr(null)
+      } else {
+        setErr(r.error)
+      }
+    } finally {
+      setLoading(false)
+    }
   }
   // 初始加载挪进异步边界:setState 不落在 effect 同步路径上
   useEffect(() => {
@@ -59,45 +87,83 @@ export default function PluginsPage() {
     })()
   }, [])
 
-  async function act(fn: () => Promise<Response>) {
+  async function act(
+    fn: () => Promise<ApiResponse<unknown>>,
+    options?: { successMessage?: string; onSuccess?: () => void }
+  ) {
     setBusy(true)
     setErr(null)
     try {
-      const r = await fn().then((x) => x.json())
-      if (!r.ok) setErr(r.error)
+      const r = await fn()
+      if (!r.ok) {
+        setErr(r.error)
+        toast.error(r.error || "操作失败")
+      } else {
+        if (options?.successMessage) toast.success(options.successMessage)
+        options?.onSuccess?.()
+      }
       await load()
     } finally {
       setBusy(false)
     }
   }
 
-  const install = () =>
-    act(() =>
-      fetch("/api/plugins", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(form),
-      })
-    )
+  const install = async () => {
+    setInstalling(true)
+    try {
+      await act(
+        () =>
+          fetchApi("/api/plugins", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(form),
+            timeoutMs: 120_000,
+          }),
+        {
+          successMessage: `已安装插件 ${form.pluginName}`,
+          onSuccess: () => setForm(EMPTY_FORM),
+        }
+      )
+    } finally {
+      setInstalling(false)
+    }
+  }
   const toggle = (p: Plugin) =>
-    act(() =>
-      fetch(`/api/plugins/${encodeURIComponent(p.id)}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: p.enabled ? "disable" : "enable" }),
-      })
+    act(
+      () =>
+        fetchApi(`/api/plugins/${encodeURIComponent(p.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: p.enabled ? "disable" : "enable" }),
+          timeoutMs: 60_000,
+        }),
+      {
+        successMessage: p.enabled ? `已停用 ${p.id}` : `已启用 ${p.id}`,
+      }
     )
   const update = (p: Plugin) =>
-    act(() =>
-      fetch(`/api/plugins/${encodeURIComponent(p.id)}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "update" }),
-      })
+    act(
+      () =>
+        fetchApi(`/api/plugins/${encodeURIComponent(p.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "update" }),
+          timeoutMs: 120_000,
+        }),
+      {
+        successMessage: `已更新 ${p.id}`,
+      }
     )
   const remove = (p: Plugin) =>
-    act(() =>
-      fetch(`/api/plugins/${encodeURIComponent(p.id)}`, { method: "DELETE" })
+    act(
+      () =>
+        fetchApi(`/api/plugins/${encodeURIComponent(p.id)}`, {
+          method: "DELETE",
+          timeoutMs: 60_000,
+        }),
+      {
+        successMessage: `已卸载 ${p.id}`,
+      }
     )
 
   return (
@@ -107,7 +173,9 @@ export default function PluginsPage() {
         description="安装、更新与启停插件，操作后自动生效；已装插件可启停、更新或卸载。"
       />
 
-      {err && <ErrorState description={err} onRetry={load} />}
+      {err && plugins.length > 0 && (
+        <Notice variant="warning" title="插件操作异常" description={err} />
+      )}
 
       <SectionCard
         title="添加插件"
@@ -115,7 +183,7 @@ export default function PluginsPage() {
       >
         <FieldGroup className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field>
-            <FieldLabel>来源</FieldLabel>
+            <FieldLabel htmlFor="pluginSource">来源</FieldLabel>
             <BaseSelect
               items={{ github: "GitHub", directory: "本地目录" }}
               value={form.source}
@@ -123,7 +191,7 @@ export default function PluginsPage() {
                 if (v !== null) setForm({ ...form, source: v })
               }}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="pluginSource" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -133,17 +201,22 @@ export default function PluginsPage() {
             </BaseSelect>
           </Field>
           <Field>
-            <FieldLabel>
+            <FieldLabel htmlFor="pluginRepoOrPath">
               {form.source === "github" ? "owner/repo" : "绝对路径"}
             </FieldLabel>
             <Input
+              id="pluginRepoOrPath"
               value={form.repoOrPath}
+              placeholder={
+                form.source === "github" ? "org/repo" : "/abs/path/to/plugins"
+              }
               onChange={(e) => setForm({ ...form, repoOrPath: e.target.value })}
             />
           </Field>
           <Field>
-            <FieldLabel>marketplace 名</FieldLabel>
+            <FieldLabel htmlFor="pluginMarketplace">marketplace 名</FieldLabel>
             <Input
+              id="pluginMarketplace"
               value={form.marketplaceName}
               onChange={(e) =>
                 setForm({ ...form, marketplaceName: e.target.value })
@@ -151,90 +224,131 @@ export default function PluginsPage() {
             />
           </Field>
           <Field>
-            <FieldLabel>插件名</FieldLabel>
+            <FieldLabel htmlFor="pluginName">插件名</FieldLabel>
             <Input
+              id="pluginName"
               value={form.pluginName}
               onChange={(e) => setForm({ ...form, pluginName: e.target.value })}
             />
           </Field>
           <div className="sm:col-span-2 lg:col-span-4">
             <Button
-              onClick={install}
+              onClick={() => void install()}
               disabled={
                 busy ||
-                !form.repoOrPath ||
-                !form.marketplaceName ||
-                !form.pluginName
+                !form.repoOrPath.trim() ||
+                !form.marketplaceName.trim() ||
+                !form.pluginName.trim()
               }
             >
-              <Plus data-icon="inline-start" />
-              安装
+              {installing ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <Plus data-icon="inline-start" />
+              )}
+              {installing ? "安装中…" : "安装"}
             </Button>
           </div>
         </FieldGroup>
       </SectionCard>
 
-      <div className="flex flex-col gap-3">
-        {plugins.length === 0 ? (
-          <EmptyState
-            icon={Puzzle}
-            title="暂无插件"
-            description="使用上方表单安装插件。"
-          />
-        ) : (
-          <TableShell minWidth="min-w-[640px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>ID</TableHead>
-                <TableHead>版本</TableHead>
-                <TableHead>scope</TableHead>
-                <TableHead>启用</TableHead>
-                <TableHead className="w-12 text-right">操作</TableHead>
+      <DataState
+        loading={loading}
+        error={plugins.length === 0 ? err : null}
+        empty={plugins.length === 0}
+        onRetry={load}
+        emptyIcon={Puzzle}
+        emptyTitle="暂无插件"
+        emptyDescription="使用上方表单安装插件。"
+        skeleton={<Skeleton className="h-40 w-full" />}
+      >
+        <TableShell minWidth="min-w-[640px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>ID</TableHead>
+              <TableHead>版本</TableHead>
+              <TableHead>scope</TableHead>
+              <TableHead>启用</TableHead>
+              <TableHead className="w-12 text-right">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {plugins.map((p) => (
+              <TableRow key={p.id}>
+                <TableCell className="font-mono text-xs">{p.id}</TableCell>
+                <TableCell>
+                  <Badge variant="secondary">{p.version}</Badge>
+                </TableCell>
+                <TableCell>{p.scope}</TableCell>
+                <TableCell>
+                  <Switch
+                    checked={p.enabled}
+                    disabled={busy}
+                    aria-label={`${p.enabled ? "停用" : "启用"}插件 ${p.id}`}
+                    onCheckedChange={() => void toggle(p)}
+                  />
+                </TableCell>
+                <TableCell className="text-right">
+                  <RowActions
+                    items={[
+                      {
+                        key: "update",
+                        label: "更新",
+                        icon: <RotateCw />,
+                        disabled: busy,
+                        onSelect: () => void update(p),
+                      },
+                      {
+                        key: "remove",
+                        label: "卸载",
+                        icon: <Trash2 />,
+                        variant: "destructive",
+                        disabled: busy,
+                        separatorBefore: true,
+                        onSelect: () => setRemovingPlugin(p),
+                      },
+                    ]}
+                  />
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {plugins.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell className="font-mono text-xs">{p.id}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{p.version}</Badge>
-                  </TableCell>
-                  <TableCell>{p.scope}</TableCell>
-                  <TableCell>
-                    <Switch
-                      checked={p.enabled}
-                      disabled={busy}
-                      onCheckedChange={() => toggle(p)}
-                    />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <RowActions
-                      items={[
-                        {
-                          key: "update",
-                          label: "更新",
-                          icon: <RotateCw />,
-                          disabled: busy,
-                          onSelect: () => void update(p),
-                        },
-                        {
-                          key: "remove",
-                          label: "卸载",
-                          icon: <Trash2 />,
-                          variant: "destructive",
-                          disabled: busy,
-                          separatorBefore: true,
-                          onSelect: () => void remove(p),
-                        },
-                      ]}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </TableShell>
-        )}
-      </div>
+            ))}
+          </TableBody>
+        </TableShell>
+      </DataState>
+
+      <AlertDialog
+        open={removingPlugin !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setRemovingPlugin(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认卸载插件？</AlertDialogTitle>
+            <AlertDialogDescription>
+              即将卸载插件「{removingPlugin?.id}
+              」，卸载后关联的工具与技能将立即失效。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busy}
+              onClick={async (e) => {
+                if (!removingPlugin) return
+                e.preventDefault()
+                e.preventBaseUIHandler()
+                const target = removingPlugin
+                await remove(target)
+                setRemovingPlugin(null)
+              }}
+            >
+              确认卸载
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   )
 }

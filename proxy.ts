@@ -91,9 +91,11 @@ export function proxy(req: NextRequest) {
   if (pathname.startsWith("/api")) {
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 })
   }
+  const from = `${pathname}${req.nextUrl.search}`
   const url = req.nextUrl.clone()
   url.pathname = "/login"
-  url.searchParams.set("from", pathname)
+  url.search = ""
+  url.searchParams.set("from", from)
   return NextResponse.redirect(url)
 }
 

@@ -17,8 +17,10 @@ import {
 } from "@/components/ui/dialog"
 import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
+import { Notice } from "@/components/admin/notice"
 import { useLiveQuery } from "@/components/admin/use-live-query"
 import type { LiveTopic } from "@/lib/core/live/topics"
+import { fetchApi } from "@/lib/core/http-client"
 import { useLive } from "@/components/live-provider"
 import { AlertsNotice } from "@/components/admin/status/alerts-notice"
 import { OverviewStats } from "@/components/admin/status/overview-stats"
@@ -34,7 +36,15 @@ const USAGE_TOPICS: readonly LiveTopic[] = ["usage"]
 export default function StatusPage() {
   // status/overview 来自全局 LiveProvider(单份订阅,本页不再重复打 /api/status、/api/overview);
   // usage 只在本页需要,走 WS 快照,首屏仍 HTTP
-  const { status: s, overview: ov, refresh: refreshLive } = useLive()
+  const {
+    status: s,
+    overview: ov,
+    statusLoading,
+    overviewLoading,
+    statusError,
+    overviewError,
+    refresh: refreshLive,
+  } = useLive()
   const {
     data: usage,
     error: usageError,
@@ -42,22 +52,25 @@ export default function StatusPage() {
     refresh: refreshUsage,
   } = useLiveQuery<Usage>("/api/usage", USAGE_TOPICS, { acceptData: true })
   const [busy, setBusy] = useState(false)
+  const [restartOpen, setRestartOpen] = useState(false)
 
   async function restart() {
     setBusy(true)
     try {
-      const r = await fetch("/api/runtime/restart", { method: "POST" }).then(
-        (x) => x.json()
-      )
+      const r = await fetchApi("/api/runtime/restart", {
+        method: "POST",
+        timeoutMs: 45_000,
+      })
       if (r.ok) {
         toast.success("Agent 已重启")
+        setRestartOpen(false)
       } else {
         toast.error(`重启失败:${r.error}`)
       }
     } catch (e) {
       toast.error(`重启失败:${e instanceof Error ? e.message : String(e)}`)
     } finally {
-      await refreshLive()
+      await Promise.all([refreshLive(), refreshUsage({ force: true })])
       setBusy(false)
     }
   }
@@ -70,12 +83,15 @@ export default function StatusPage() {
   const outboxPending = m?.outbox?.pending ?? 0
   const outboxSending = m?.outbox?.sending ?? 0
   const outboxFailed = m?.outbox?.failed ?? 0
+  const reflectionPending = ov?.reflectionPendingCount ?? 0
   const hasAlerts =
     (ov?.humanSessions ?? 0) > 0 ||
     channelDown ||
     outboxPending > 0 ||
     outboxSending > 0 ||
-    outboxFailed > 0
+    outboxFailed > 0 ||
+    reflectionPending > 0
+  const liveFetchError = statusError || overviewError
 
   return (
     <PageShell className="min-w-0">
@@ -84,7 +100,12 @@ export default function StatusPage() {
         title="运行状态"
         description="查看运行状态与今日业务结果。"
         actions={
-          <Dialog>
+          <Dialog
+            open={restartOpen}
+            onOpenChange={(next) => {
+              if (!busy) setRestartOpen(next)
+            }}
+          >
             <DialogTrigger
               render={<Button disabled={busy} className="w-full sm:w-auto" />}
             >
@@ -103,19 +124,36 @@ export default function StatusPage() {
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
-                <DialogClose render={<Button variant="outline" />}>
+                <DialogClose
+                  render={<Button variant="outline" disabled={busy} />}
+                >
                   取消
                 </DialogClose>
-                <DialogClose
-                  render={<Button onClick={restart} disabled={busy} />}
-                >
-                  确认重启
-                </DialogClose>
+                <Button onClick={() => void restart()} disabled={busy}>
+                  {busy ? <Spinner data-icon="inline-start" /> : null}
+                  {busy ? "重启中…" : "确认重启"}
+                </Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
         }
       />
+
+      {liveFetchError ? (
+        <Notice
+          variant="warning"
+          title="实时状态同步异常"
+          description={liveFetchError}
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshLive()}
+          >
+            重试
+          </Button>
+        </Notice>
+      ) : null}
 
       {hasAlerts ? (
         <AlertsNotice
@@ -124,10 +162,16 @@ export default function StatusPage() {
           outboxPending={outboxPending}
           outboxSending={outboxSending}
           outboxFailed={outboxFailed}
+          reflectionPending={reflectionPending}
         />
       ) : null}
 
-      <OverviewStats s={s} ov={ov} />
+      <OverviewStats
+        s={s}
+        ov={ov}
+        statusLoading={statusLoading}
+        overviewLoading={overviewLoading}
+      />
 
       <TodayMetrics s={s} ov={ov} />
 
@@ -138,7 +182,12 @@ export default function StatusPage() {
         refreshUsage={refreshUsage}
       />
 
-      <ToolsCard usage={usage} />
+      <ToolsCard
+        usage={usage}
+        usageError={usageError}
+        usageLoading={usageLoading}
+        refreshUsage={refreshUsage}
+      />
 
       {s?.lastError && <LastErrorCard lastError={s.lastError} />}
     </PageShell>

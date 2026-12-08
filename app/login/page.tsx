@@ -4,6 +4,7 @@ import { useState, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { Bot } from "lucide-react"
+import { resetLiveAuth } from "@/components/admin/live-socket"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
 import { DEFAULT_BRAND } from "@/lib/core/brand"
+import { readApiResponse } from "@/lib/core/http-client"
 
 function LoginForm() {
   const [token, setToken] = useState("")
@@ -33,19 +35,24 @@ function LoginForm() {
     e.preventDefault()
     setBusy(true)
     try {
-      const r = await fetch("/api/auth/login", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token }),
-      }).then((x) => x.json())
+        signal: AbortSignal.timeout(15_000),
+      })
+      const r = await readApiResponse<{ auth: boolean }>(res, {
+        mutation: true,
+      })
       if (r.ok) {
+        resetLiveAuth()
         toast.success("已登录")
         router.replace(from.startsWith("/admin") ? from : "/admin")
       } else {
         toast.error(r.error || "登录失败")
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
+    } catch {
+      toast.error("登录请求失败，请检查网络连接后重试。")
     } finally {
       setBusy(false)
     }

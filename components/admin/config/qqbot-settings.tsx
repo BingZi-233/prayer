@@ -13,12 +13,18 @@ import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { SectionCard } from "@/components/admin/section-card"
 import { ChannelDot } from "@/components/channel-dot"
+import { SecretInput } from "./secret-input"
 
 import type { ConfigForm } from "./use-config-form"
 
 export function QqBotSettings({
   cfg,
   setCfg,
+  updateSecret,
+  clearSecret,
+  undoClearSecret,
+  isSecretCleared,
+  hasSavedSecret,
   enabledQqBotIds,
   qqbotChatDraft,
   setQqbotChatDraft,
@@ -30,6 +36,11 @@ export function QqBotSettings({
   ConfigForm,
   | "cfg"
   | "setCfg"
+  | "updateSecret"
+  | "clearSecret"
+  | "undoClearSecret"
+  | "isSecretCleared"
+  | "hasSavedSecret"
   | "enabledQqBotIds"
   | "qqbotChatDraft"
   | "setQqbotChatDraft"
@@ -65,16 +76,19 @@ export function QqBotSettings({
         </Field>
         <Field>
           <FieldLabel htmlFor="qqbotAppSecret">AppSecret</FieldLabel>
-          <Input
+          <SecretInput
             id="qqbotAppSecret"
             value={cfg.qqbotAppSecret ?? ""}
             placeholder="留空不修改"
-            onChange={(e) => setCfg({ ...cfg, qqbotAppSecret: e.target.value })}
-            autoComplete="off"
+            hasSaved={hasSavedSecret("qqbotAppSecret")}
+            cleared={isSecretCleared("qqbotAppSecret")}
+            onChange={(v) => updateSecret("qqbotAppSecret", v)}
+            onClear={() => clearSecret("qqbotAppSecret")}
+            onUndoClear={() => undoClearSecret("qqbotAppSecret")}
           />
           <FieldDescription>
-            已保存的密钥以掩码显示,留空或不改动则保留原值。AppID 与 AppSecret
-            均填写后才启动本通道。
+            已保存的密钥以掩码显示,留空或不改动则保留原值;如需停用可点「清空密钥」。AppID
+            与 AppSecret 均填写后才启动本通道。
           </FieldDescription>
           {qqbotChannel?.lastError ? (
             <p className="mt-1 text-sm text-destructive">
@@ -142,8 +156,14 @@ export function QqBotSettings({
                 <Badge
                   key={id}
                   variant="secondary"
+                  render={
+                    <button
+                      type="button"
+                      onClick={() => removeQqBotGroup(id)}
+                      aria-label={`移除生效群 ${id}`}
+                    />
+                  }
                   className="cursor-pointer gap-1"
-                  onClick={() => removeQqBotGroup(id)}
                 >
                   {id}
                   <X className="size-3" />

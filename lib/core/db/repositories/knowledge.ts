@@ -1,6 +1,6 @@
 import type { SqliteContext } from "../context.ts"
 import type { KbBaseHit, KbHit } from "../models.ts"
-import { KB_SEARCH_SQL, kbSearchSql } from "../kb-sql.ts"
+import { KB_SEARCH_SQL, kbSearchSql, searchKbWithOverfetch } from "../kb-sql.ts"
 
 /** Bound admin previews without limiting internal freshness scans. */
 export const MAX_KB_PREVIEW_CHUNKS = 500
@@ -177,12 +177,14 @@ export class KnowledgeRepository {
     k: number,
     opts: { includePending?: boolean } = {}
   ): KbHit[] {
-    const rows = this.sql
-      .prepare<KbHit>(
-        opts.includePending ? this.searchWithPendingSql : KB_SEARCH_SQL
-      )
-      .all(Buffer.from(query.buffer), k)
-    return rows
+    const stmt = this.sql.prepare<KbHit>(
+      opts.includePending ? this.searchWithPendingSql : KB_SEARCH_SQL
+    )
+    return searchKbWithOverfetch(
+      (buf, candidateK) => stmt.all(buf, candidateK),
+      query,
+      k
+    )
   }
 
   // 只在基础文档(doc != human-reflection)里做向量近邻,供升格评审/成文取权威上下文。

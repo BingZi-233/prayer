@@ -19,7 +19,7 @@ export interface EnrichDeps {
 // get_msg 回执的取用子集(OneBot 字段众多,只声明用到的)
 interface MsgReceipt {
   message?: unknown
-  sender?: { nickname?: string; card?: string }
+  sender?: { user_id?: number | string; nickname?: string; card?: string }
 }
 
 // get_forward_msg 回执:node 列表在 messages 或 message 字段(实现不一),node 内正文在 message 或 content
@@ -60,11 +60,15 @@ export async function enrich(
   )
 
   let quoted: string | undefined
+  let quotedUserId: string | undefined
   if (quotedSettled.status === "fulfilled") {
     const m = quotedSettled.value as MsgReceipt | undefined
     if (m) {
       const { text, imageUrls: imgs } = extractSegments(m.message)
       const nick = m.sender?.nickname ?? m.sender?.card ?? ""
+      if (m.sender?.user_id != null && String(m.sender.user_id).trim()) {
+        quotedUserId = String(m.sender.user_id).trim()
+      }
       quoted =
         [nick, text].filter(Boolean).join(": ") || (imgs.length ? "[图片]" : "")
       imageUrls.push(...imgs)
@@ -132,6 +136,7 @@ export async function enrich(
     senderRole: parsed.senderRole,
     images: images.length ? images : undefined,
     quoted,
+    ...(quotedUserId ? { quotedUserId } : {}),
     forwarded,
   }
 }

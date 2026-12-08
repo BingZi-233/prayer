@@ -2,6 +2,9 @@ import type { Repo } from "../core/db/repo"
 import { bus } from "../core/bus"
 import { logger } from "../core/logger"
 
+/** 内存期望块数缓存上限：防止异常未闭环投递在长生命周期进程内无界驻留。 */
+const MAX_EXPECTED_CACHE = 2048
+
 function observerFailure(scope: string, err: unknown): void {
   logger.error(
     `[delivery-recorder] ${scope} failed: ${
@@ -13,10 +16,21 @@ function observerFailure(scope: string, err: unknown): void {
 
 export function registerDeliveryRecorder(repo: Repo): () => void {
   const expected = new Map<string, number>()
+
+  const rememberExpected = (key: string, count: number) => {
+    if (expected.has(key)) expected.delete(key)
+    expected.set(key, count)
+    while (expected.size > MAX_EXPECTED_CACHE) {
+      const oldest = expected.keys().next().value
+      if (oldest === undefined) break
+      expected.delete(oldest)
+    }
+  }
+
   const plan = (e: { resolutionKey?: string; chunkCount: number }) => {
     if (!e.resolutionKey) return
     try {
-      expected.set(e.resolutionKey, e.chunkCount)
+      rememberExpected(e.resolutionKey, e.chunkCount)
       // The plan can arrive before resolution.recorded creates its row.
       repo.planDelivery(e.resolutionKey, e.chunkCount)
     } catch (err) {
@@ -30,7 +44,20 @@ export function registerDeliveryRecorder(repo: Repo): () => void {
     if (!e.resolutionKey) return
     try {
       const chunkCount = e.deliveryExpected ?? expected.get(e.resolutionKey)
-      if (chunkCount != null) repo.planDelivery(e.resolutionKey, chunkCount)
+      if (chunkCount != null) {
+        repo.planDelivery(e.resolutionKey, chunkCount)
+        const sent = repo.outbox.sentChunkCount(e.resolutionKey)
+        if (sent >= chunkCount) {
+          repo.markDelivery(
+            e.resolutionKey,
+            "sent",
+            undefined,
+            Date.now(),
+            sent
+          )
+          expected.delete(e.resolutionKey)
+        }
+      }
     } catch (err) {
       observerFailure("resolution.recorded", err)
     }
@@ -49,15 +76,19 @@ export function registerDeliveryRecorder(repo: Repo): () => void {
         expected.get(e.resolutionKey) ??
         repo.deliveryExpected(e.resolutionKey) ??
         1
-      if (e.status === "sent")
+      if (e.status === "sent") {
+        const done = count >= want
         repo.markDelivery(
           e.resolutionKey,
-          count >= want ? "sent" : "pending",
+          done ? "sent" : "pending",
           undefined,
           e.at,
           count
         )
-      else repo.markDelivery(e.resolutionKey, "failed", e.error, e.at, count)
+        if (done) expected.delete(e.resolutionKey)
+      } else {
+        repo.markDelivery(e.resolutionKey, "failed", e.error, e.at, count)
+      }
     } catch (err) {
       observerFailure("delivery.recorded", err)
     }
@@ -69,6 +100,7 @@ export function registerDeliveryRecorder(repo: Repo): () => void {
     bus.off("delivery.planned", plan)
     bus.off("resolution.recorded", onResolution)
     bus.off("delivery.recorded", on)
+    expected.clear()
   }
 }
 

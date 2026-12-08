@@ -1,5 +1,6 @@
 "use client"
 
+import { onApiUnauthorized } from "@/lib/core/http-client"
 import {
   LIVE_PATH,
   parseLiveMessage,
@@ -8,12 +9,17 @@ import {
 } from "@/lib/core/live/topics"
 
 /**
- * 每个标签页一条共享的 /api/live 连接(模块单例,按订阅引用计数)。
- * status/logs 推数据,其余主题推失效;订阅方自己消化。
- * 每次(重)连成功都通知全部订阅方:断线期间错过的变更靠这次补齐
- * (客户端一律 HTTP 重取;有 provider 的主题服务端同时可能推快照,
- * 先后竞争由代际丢弃过期 HTTP)。
+ * 每个标签页一条共享的 /api/live 连接(模块单例,按订阅引用计数)与显式连接状态机:
+ * idle -> connecting -> connected <-> reconnecting -> degraded(断线>10s启动30s慢轮询兜底) | unauthorized(401停连)
  */
+export type LiveConnectionState =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "degraded"
+  | "unauthorized"
+
 export type LiveSocketEvent = { type: "reconnect" } | LiveMessage
 
 type Listener = (event: LiveSocketEvent) => void
@@ -25,21 +31,78 @@ interface Subscription {
 
 const RECONNECT_MIN_MS = 1_000
 const RECONNECT_MAX_MS = 30_000
+const DEGRADED_AFTER_MS = 10_000
+const DEGRADED_POLL_MS = 30_000
 /** 最后一个订阅方离开后延迟关闭,页面切换时不反复断连 */
 const IDLE_CLOSE_MS = 5_000
 
 const subscriptions = new Set<Subscription>()
 const connectionListeners = new Set<() => void>()
 let socket: WebSocket | null = null
-let connected = false
+let connectionState: LiveConnectionState = "idle"
 let retryMs = RECONNECT_MIN_MS
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+let degradedTimer: ReturnType<typeof setTimeout> | null = null
+let fallbackPollTimer: ReturnType<typeof setInterval> | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
+let unauthorizedBound = false
 
-function setConnected(value: boolean): void {
-  if (connected === value) return
-  connected = value
+function setConnectionState(next: LiveConnectionState): void {
+  if (connectionState === next) return
+  connectionState = next
+  if (next === "connected" || next === "idle" || next === "unauthorized") {
+    clearDegradedTimers()
+  }
   for (const listener of [...connectionListeners]) listener()
+}
+
+function clearDegradedTimers(): void {
+  if (degradedTimer) {
+    clearTimeout(degradedTimer)
+    degradedTimer = null
+  }
+  if (fallbackPollTimer) {
+    clearInterval(fallbackPollTimer)
+    fallbackPollTimer = null
+  }
+}
+
+function armDegradedFallback(): void {
+  if (degradedTimer || fallbackPollTimer || connectionState === "unauthorized")
+    return
+  degradedTimer = setTimeout(() => {
+    degradedTimer = null
+    if (
+      connectionState === "connected" ||
+      connectionState === "unauthorized" ||
+      subscriptions.size === 0
+    ) {
+      return
+    }
+    setConnectionState("degraded")
+    // WS 被反代拦截或长时断线时，单标签页统一每 30s 触发一次 HTTP 降级刷新
+    fallbackPollTimer = setInterval(() => {
+      if (connectionState === "degraded" && subscriptions.size > 0) {
+        dispatch({ type: "reconnect" })
+      }
+    }, DEGRADED_POLL_MS)
+  }, DEGRADED_AFTER_MS)
+}
+
+function bindUnauthorizedOnce(): void {
+  if (unauthorizedBound) return
+  unauthorizedBound = true
+  onApiUnauthorized(() => {
+    // 登录凭据失效时停止无意义的 WS 重连风暴，等待重新登录
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    const ws = socket
+    socket = null
+    ws?.close()
+    setConnectionState("unauthorized")
+  })
 }
 
 function matches(sub: Subscription, event: LiveSocketEvent): boolean {
@@ -62,7 +125,17 @@ function dispatch(event: LiveSocketEvent): void {
 }
 
 function scheduleReconnect(): void {
-  if (reconnectTimer || subscriptions.size === 0) return
+  if (
+    reconnectTimer ||
+    subscriptions.size === 0 ||
+    connectionState === "unauthorized"
+  ) {
+    return
+  }
+  if (connectionState !== "degraded") {
+    setConnectionState("reconnecting")
+  }
+  armDegradedFallback()
   const delay = retryMs
   retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS)
   reconnectTimer = setTimeout(() => {
@@ -72,10 +145,16 @@ function scheduleReconnect(): void {
 }
 
 function connect(): void {
-  if (socket || subscriptions.size === 0) return
+  bindUnauthorizedOnce()
+  if (socket || subscriptions.size === 0 || connectionState === "unauthorized")
+    return
   // 非浏览器环境(单测/SSR)没有 WebSocket:只登记订阅,不建连
   if (typeof WebSocket === "undefined" || typeof location === "undefined")
     return
+  if (connectionState === "idle") {
+    setConnectionState("connecting")
+    armDegradedFallback()
+  }
   const scheme = location.protocol === "https:" ? "wss" : "ws"
   let ws: WebSocket
   try {
@@ -87,7 +166,7 @@ function connect(): void {
   socket = ws
   ws.onopen = () => {
     retryMs = RECONNECT_MIN_MS
-    setConnected(true)
+    setConnectionState("connected")
     dispatch({ type: "reconnect" })
   }
   ws.onmessage = (event) => {
@@ -99,10 +178,10 @@ function connect(): void {
   ws.onclose = () => {
     if (socket !== ws) return
     socket = null
-    setConnected(false)
-    scheduleReconnect()
+    if (connectionState !== "unauthorized") {
+      scheduleReconnect()
+    }
   }
-  // error 之后必有 close,重连统一在 onclose 里排。
   ws.onerror = () => {}
 }
 
@@ -111,14 +190,23 @@ function disconnect(): void {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
   }
+  clearDegradedTimers()
   retryMs = RECONNECT_MIN_MS
   const ws = socket
   socket = null
   ws?.close()
-  setConnected(false)
+  setConnectionState("idle")
 }
 
-/** 订阅主题;返回取消函数。连接(重)建立时也会回调一次 reconnect。 */
+/** 重新登录成功后重置未授权锁并立即恢复连接。 */
+export function resetLiveAuth(): void {
+  if (connectionState === "unauthorized") {
+    connectionState = "idle"
+  }
+  if (subscriptions.size > 0) connect()
+}
+
+/** 订阅主题;返回取消函数。连接(重)建立或降级轮询周期到达时回调 reconnect。 */
 export function subscribeLive(
   topics: readonly LiveTopic[],
   listener: Listener
@@ -128,6 +216,10 @@ export function subscribeLive(
   if (idleTimer) {
     clearTimeout(idleTimer)
     idleTimer = null
+  }
+  if (connectionState === "unauthorized") {
+    // 新进入后台页挂载时允许重新探测一次(例如刚从 /login 跳转回来)
+    connectionState = "idle"
   }
   connect()
   return () => {
@@ -140,7 +232,7 @@ export function subscribeLive(
   }
 }
 
-/** useSyncExternalStore 用:实时连接是否在线 */
+/** useSyncExternalStore 用:订阅实时连接状态变化 */
 export function subscribeLiveConnection(listener: () => void): () => void {
   connectionListeners.add(listener)
   return () => {
@@ -148,6 +240,10 @@ export function subscribeLiveConnection(listener: () => void): () => void {
   }
 }
 
+export function getLiveConnectionState(): LiveConnectionState {
+  return connectionState
+}
+
 export function isLiveConnected(): boolean {
-  return connected
+  return connectionState === "connected"
 }
