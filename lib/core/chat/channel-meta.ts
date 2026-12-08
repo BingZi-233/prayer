@@ -22,6 +22,7 @@ export interface ChannelMeta {
   adminLabel: string
   /** 状态页通道卡 hint */
   statusHint: string
+  channelEnabled: (cfg: AppConfig) => boolean
   credentialConfigured: (cfg: AppConfig) => boolean
   secretFields: readonly ChannelSecretField[]
   envSeed: (env: Record<string, string | undefined>) => Partial<AppConfig>
@@ -33,6 +34,7 @@ export const CHANNEL_META: { [K in ChannelId]: ChannelMeta } = {
     label: "QQ",
     adminLabel: "QQ",
     statusHint: "NapCat 正向 WebSocket 连接。",
+    channelEnabled: (cfg) => cfg.qqEnabled !== false,
     credentialConfigured: (cfg) => !!cfg.onebotWsUrl?.trim(),
     secretFields: ["onebotAccessToken"],
     envSeed: (env) => {
@@ -48,6 +50,7 @@ export const CHANNEL_META: { [K in ChannelId]: ChannelMeta } = {
     label: "TG",
     adminLabel: "Telegram",
     statusHint: "Telegram 长轮询通道,未配置则不启动。",
+    channelEnabled: (cfg) => cfg.tgEnabled !== false,
     credentialConfigured: (cfg) => !!cfg.telegramBotToken?.trim(),
     secretFields: ["telegramBotToken"],
     envSeed: (env) => {
@@ -62,6 +65,7 @@ export const CHANNEL_META: { [K in ChannelId]: ChannelMeta } = {
     label: "QQBot",
     adminLabel: "QQ 官方机器人",
     statusHint: "QQ 开放平台官方 API(群聊 + 单聊),WebSocket 网关。",
+    channelEnabled: (cfg) => cfg.qqbotEnabled !== false,
     credentialConfigured: (cfg) =>
       !!cfg.qqbotAppId?.trim() && !!cfg.qqbotAppSecret?.trim(),
     secretFields: ["qqbotAppSecret"],
@@ -83,6 +87,11 @@ export const HISTORICAL_CHANNEL_PREFIXES: readonly string[] = [
   ...CHANNEL_IDS,
   "discord",
 ]
+
+export function isChannelStartable(id: ChannelId, cfg: AppConfig): boolean {
+  const meta = CHANNEL_META[id]
+  return meta.channelEnabled(cfg) && meta.credentialConfigured(cfg)
+}
 
 export function isLiveChannelId(v: unknown): v is ChannelId {
   return typeof v === "string" && (CHANNEL_IDS as readonly string[]).includes(v)

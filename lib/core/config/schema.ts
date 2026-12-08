@@ -75,6 +75,7 @@ export const appConfigBaseSchema = z.object({
     .default("多渠道 AI 客服中台"),
   onebotWsUrl: z.string().default(""),
   onebotAccessToken: z.string().default(""),
+  qqEnabled: z.boolean().default(true),
   botQQ: z.number().int().nonnegative().default(0),
   /** 群友 @ 这些客服号时也触发机器人。 */
   extraAtQQs: z.array(z.number().int().positive()).default([]),
@@ -86,10 +87,12 @@ export const appConfigBaseSchema = z.object({
   claudeConfigDir: z.string().default("./data/claude-config"),
   enabledChats: z.array(chatRefSchema).default([]),
   telegramBotToken: z.string().default(""),
+  tgEnabled: z.boolean().default(true),
   /** QQ 官方机器人 AppID（开放平台）。 */
   qqbotAppId: z.string().default(""),
   /** QQ 官方机器人 AppSecret；按密钥字段掩码。 */
   qqbotAppSecret: z.string().default(""),
+  qqbotEnabled: z.boolean().default(true),
   /** 是否接收并回复 QQ 官方机器人单聊（C2C）。 */
   qqbotC2cEnabled: z.boolean().default(false),
   /** 群旁路（反思/主动补位）；需平台开通接收全部群消息。 */
@@ -178,6 +181,9 @@ export type AppConfig = Omit<
   ParsedAppConfig,
   | "brandName"
   | "brandDescription"
+  | "qqEnabled"
+  | "tgEnabled"
+  | "qqbotEnabled"
   | "proactiveCandidateBudget"
   | "sdkMaxTurns"
   | "sdkTimeoutMs"
@@ -190,6 +196,9 @@ export type AppConfig = Omit<
       ParsedAppConfig,
       | "brandName"
       | "brandDescription"
+      | "qqEnabled"
+      | "tgEnabled"
+      | "qqbotEnabled"
       | "proactiveCandidateBudget"
       | "sdkMaxTurns"
       | "sdkTimeoutMs"

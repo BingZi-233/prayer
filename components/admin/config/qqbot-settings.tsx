@@ -49,18 +49,31 @@ export function QqBotSettings({
   | "qqbotConfigured"
   | "qqbotChannel"
 >) {
+  const qqbotEnabled = cfg.qqbotEnabled !== false
   return (
     <SectionCard
       title="QQ 官方机器人"
       description="开放平台 API v2（群聊 + 单聊），与 NapCat / OneBot 通道并存。"
       action={
-        qqbotChannel ? (
-          <ChannelDot ch={qqbotChannel} />
-        ) : !qqbotConfigured ? (
-          <span className="text-xs text-muted-foreground">未配置</span>
-        ) : (
-          <span className="text-xs text-muted-foreground">状态同步中…</span>
-        )
+        <div className="flex items-center gap-3">
+          {!qqbotEnabled ? (
+            <span className="text-xs text-muted-foreground">已停用</span>
+          ) : qqbotChannel ? (
+            <ChannelDot ch={qqbotChannel} />
+          ) : !qqbotConfigured ? (
+            <span className="text-xs text-muted-foreground">未配置</span>
+          ) : (
+            <span className="text-xs text-muted-foreground">状态同步中…</span>
+          )}
+          <Switch
+            id="qqbotEnabled"
+            aria-label="启用 QQ 官方机器人"
+            checked={qqbotEnabled}
+            onCheckedChange={(v) =>
+              setCfg({ ...cfg, qqbotEnabled: v === true })
+            }
+          />
+        </div>
       }
     >
       <FieldGroup>
@@ -87,8 +100,8 @@ export function QqBotSettings({
             onUndoClear={() => undoClearSecret("qqbotAppSecret")}
           />
           <FieldDescription>
-            已保存的密钥以掩码显示,留空或不改动则保留原值;如需停用可点「清空密钥」。AppID
-            与 AppSecret 均填写后才启动本通道。
+            已保存的密钥以掩码显示,留空或不改动则保留原值;如需暂停运行可关闭右上角开关，无需清空密钥。AppID
+            与 AppSecret 均填写且开启开关后才启动本通道。
           </FieldDescription>
           {qqbotChannel?.lastError ? (
             <p className="mt-1 text-sm text-destructive">

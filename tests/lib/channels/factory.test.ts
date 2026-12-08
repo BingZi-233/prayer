@@ -258,4 +258,25 @@ describe("createChannels", () => {
       CHANNEL_META.qq.credentialConfigured(baseCfg({ onebotWsUrl: "  " }))
     ).toBe(false)
   })
+
+  it("开关关闭时即使凭证齐全也不注册对应通道", () => {
+    const qq = stubChannel("qq")
+    const tg = stubChannel("tg")
+    const qqbot = stubChannel("qqbot")
+    const list = createChannels(
+      ctx({
+        cfg: baseCfg({
+          onebotWsUrl: "ws://x",
+          qqEnabled: false,
+          telegramBotToken: "tok",
+          tgEnabled: true,
+          qqbotAppId: "app",
+          qqbotAppSecret: "sec",
+          qqbotEnabled: false,
+        }),
+        overrides: { qq: () => qq, tg: () => tg, qqbot: () => qqbot },
+      })
+    )
+    expect(list).toEqual([tg])
+  })
 })
