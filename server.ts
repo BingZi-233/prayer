@@ -1,5 +1,6 @@
 import { createServer } from "node:http"
 import next from "next"
+import { bootRuntimeDirs } from "./lib/core/data-layout.ts"
 import { resolveServerHosts } from "./lib/core/listen-host.ts"
 import {
   handleLiveUpgrade,
@@ -11,6 +12,8 @@ import {
  * 管理后台实时刷新(/api/live)只能挂在这里。其余请求与升级(dev HMR)原样交给 Next。
  * 由 Node 原生类型剥离直接运行(`node server.ts`),只能用可擦除 TS 语法。
  */
+bootRuntimeDirs()
+
 const dev = process.env.NODE_ENV !== "production"
 const hosts = resolveServerHosts(process.env.HOST)
 const port = Number.parseInt(process.env.PORT || "3000", 10)

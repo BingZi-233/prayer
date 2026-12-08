@@ -1,3 +1,4 @@
+import { bootRuntimeDirs, KB_DIR } from "../lib/core/data-layout.ts"
 import Database from "better-sqlite3"
 import * as sqliteVec from "sqlite-vec"
 import { Repo } from "../lib/core/db/repo.ts"
@@ -8,8 +9,9 @@ import {
 import { checkKbFreshness } from "../lib/knowledge/kb-freshness.ts"
 
 async function main(): Promise<void> {
+  bootRuntimeDirs()
   const [rootArg] = process.argv.slice(2)
-  const root = rootArg ?? "docs/kb"
+  const root = rootArg ?? KB_DIR
   const dbPath = canonicalDbPath(process.env.DB_PATH ?? "./data/agent.db")
   // Freshness is an audit only: do not run openDb(), which enables WAL and
   // migrations through a writable connection before the comparison starts.

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getAppContext } from "@/lib/core/app-context"
 import { runIngest } from "@/lib/knowledge/ingest"
+import { KB_DIR } from "@/lib/knowledge/kb-path"
 import { ok, fail, safeApiError } from "@/lib/core/api"
 import { emptyBodyFailure, readEmptyBody } from "@/lib/core/http-security"
 import { withAdminMutationAudit } from "@/lib/core/admin-audit-route"
@@ -18,7 +19,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       { action: "kb.ingest", route: "/api/kb/ingest", method: "POST" },
       async () => {
         try {
-          const results = await runIngest(repo, "docs/kb")
+          const results = await runIngest(repo, KB_DIR)
           return NextResponse.json(ok(results))
         } catch (err) {
           return NextResponse.json(fail(safeApiError(err)), { status: 500 })

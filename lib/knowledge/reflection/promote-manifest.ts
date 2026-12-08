@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { KB_DIR } from "../../core/data-layout"
 import { DEFAULT_KB_CHUNK_MAX_CHARS } from "./kb-chunker"
 
 /**
@@ -28,7 +29,7 @@ export function sha256Hex(text: string): string {
  * (把旧 promoted/ 文件归入 retrieval/)。两者的记录字段一致,差别只在 decision
  * 行的措辞与是否有迁移缘由,所以用 variant 区分而不是各写一份正文。
  *
- * 所有路径字段一律是「相对 docs/kb 的 posix 路径」,渲染时统一加 `docs/kb/` 前缀。
+ * 所有路径字段一律是「相对知识库根的 posix 路径」,渲染时统一加 `data/kb/` 前缀。
  * 混着裸相对路径和全路径会让同一份审计记录自相矛盾——正是台账要防的事。
  */
 export interface PromoteManifestInput {
@@ -57,9 +58,9 @@ export interface PromoteManifestInput {
   date: string
 }
 
-/** 相对 docs/kb 的路径 → 台账里的全路径;缺失时用对应文案。 */
+/** 相对知识库根的路径 → 台账里的全路径;缺失时用对应文案。 */
 function kbPath(rel: string | null, absent: string): string {
-  return rel === null ? absent : `docs/kb/${rel}`
+  return rel === null ? absent : `${KB_DIR}/${rel}`
 }
 
 function decisionText(

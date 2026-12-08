@@ -10,7 +10,7 @@ import { unitShapeIssue } from "./promote-gates"
 export { MAX_MERGE_CHUNKS, unitShapeIssue } from "./promote-gates"
 
 /**
- * 升格只允许落在这批既有 retrieval 域目录下,与 docs/kb/retrieval/* 一一对应。
+ * 升格只允许落在这批既有 retrieval 域目录下,与 data/kb/retrieval/* 一一对应。
  * 由测试断言本列表与实际目录一致:域目录改名/新增时测试会红,而不是静默
  * 让模型把文档写到一个不存在的域里。
  */

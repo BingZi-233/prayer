@@ -1,3 +1,4 @@
+import { bootRuntimeDirs, KB_DIR } from "../lib/core/data-layout.ts"
 import { embed as productionEmbed } from "../lib/model/embed.ts"
 import {
   isKbRelPath,
@@ -237,7 +238,8 @@ const DEFAULT_QUERIES = [
 ]
 
 async function main(): Promise<void> {
-  const root = process.argv[2] ?? "docs/kb/retrieval"
+  bootRuntimeDirs()
+  const root = process.argv[2] ?? `${KB_DIR}/retrieval`
   const files = readMarkdownCorpus(root)
   const structure = auditCorpusFiles(files)
   const tokens = await tokenizeCorpus(files)

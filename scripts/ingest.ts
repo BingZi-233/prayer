@@ -1,3 +1,4 @@
+import { bootRuntimeDirs } from "../lib/core/data-layout.ts"
 import { openDb } from "../lib/core/db/index.ts"
 import { canonicalDbPath } from "../lib/core/db/path.ts"
 import { Repo } from "../lib/core/db/repo.ts"
@@ -10,10 +11,11 @@ export {
 } from "../lib/knowledge/ingest.ts"
 
 async function main(): Promise<void> {
+  bootRuntimeDirs()
   // kb 灌库 CLI:只需 DB_PATH(缺省同 config-store 默认),不依赖其他 env
   const db = openDb(canonicalDbPath(process.env.DB_PATH ?? "./data/agent.db"))
   const repo = new Repo(db)
-  const results = await runIngest(repo, "docs/kb")
+  const results = await runIngest(repo)
   for (const r of results) console.log(`ingested ${r.file}: ${r.chunks} chunks`)
   db.close()
 }

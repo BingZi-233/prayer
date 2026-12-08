@@ -89,10 +89,10 @@ const { configuredToolAllowlist, toolDecision } =
   await import("../lib/model/tool-policy.ts")
 
 const PROD_CONFIG_DIR = resolve("./data/claude-config")
-const ARTIFACT_DIR = resolve(".kb-artifacts/prompt-replay")
+const ARTIFACT_DIR = resolve("data/kb-artifacts/prompt-replay")
 const SANDBOX_CONFIG_DIR = join(ARTIFACT_DIR, "claude-config")
 /**
- * 历史/对照变体文本的默认目录。已跟踪的 fixture(见该目录 README),不是 .kb-artifacts
+ * 历史/对照变体文本的默认目录。已跟踪的 fixture(见该目录 README),不是 data/kb-artifacts
  * 里的临时产物 —— 基准文本必须随仓库走,否则回放报告无法复现。
  */
 const DEFAULT_VARIANTS_DIR = resolve("scripts/fixtures/prompt-replay")
@@ -744,6 +744,8 @@ function toolSummary(
 }
 
 async function main(): Promise<void> {
+  const { bootRuntimeDirs } = await import("../lib/core/data-layout.ts")
+  bootRuntimeDirs()
   const args = parseArgs(process.argv.slice(2))
   const templates = readVariantTemplates(args)
 

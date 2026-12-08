@@ -4,6 +4,7 @@ import { relative, resolve, sep } from "node:path"
 import type { Repo } from "../core/db/repo.ts"
 import {
   isKbIngestibleRelPath,
+  KB_DIR,
   MAX_KB_FILE_BYTES,
   readKbFileBoundedNoFollow,
   safeKbAbsAt,
@@ -191,7 +192,7 @@ export function checkKbFreshness(
     | "kbChunksByDoc"
     | "kbVectorDimension"
   >,
-  rootInput = "docs/kb",
+  rootInput = KB_DIR,
   expectedDimension = 512,
   now = Date.now
 ): KbFreshnessReport {

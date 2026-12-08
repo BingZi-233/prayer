@@ -3,6 +3,7 @@ import type { Repo } from "../core/db/repo.ts"
 import { embed } from "../model/embed.ts"
 import {
   isKbIngestibleRelPath,
+  KB_DIR,
   MAX_KB_FILE_BYTES,
   readKbFileBoundedNoFollow,
 } from "./kb-path.ts"
@@ -31,10 +32,10 @@ function withIngestLock<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function runIngest(
   repo: Repo,
-  dir = "docs/kb"
+  dir = KB_DIR
 ): Promise<IngestResult[]> {
   return withIngestLock(async () => {
-    // `dir` is a runtime boundary (normally `docs/kb`). Do not let
+    // `dir` is a runtime boundary (normally data/kb). Do not let
     // Turbopack treat the whole project as a possible filesystem dependency.
     const listed = listKbCorpusRelPaths(dir, {
       onUnsafe: "skip",

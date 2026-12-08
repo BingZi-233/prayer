@@ -169,7 +169,7 @@ describe("KB mutation audit routes", () => {
     const ingested = await ingest(request("POST") as never)
     expect(ingested.status).toBe(200)
     expectAudit(ingested, "kb.ingest", "/api/kb/ingest", "POST")
-    expect(runIngestMock).toHaveBeenCalledWith(repo, "docs/kb")
+    expect(runIngestMock).toHaveBeenCalledWith(repo, kbRoot.path)
   })
 
   it("fails closed before delete filesystem or index side effects when audit begin fails", async () => {

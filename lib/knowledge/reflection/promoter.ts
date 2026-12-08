@@ -5,7 +5,7 @@ import { bus, emitErrorSafely } from "../../core/bus"
 import { logger } from "../../core/logger"
 import type { Repo } from "../../core/db/repo"
 import { embed as defaultEmbed } from "../../model/embed"
-import { safeKbAbsAt } from "../kb-path"
+import { KB_DIR, safeKbAbsAt } from "../kb-path"
 import {
   applyPromote,
   type PromoteResult,
@@ -114,7 +114,7 @@ export function resolve(deps: ReflectionPromoterDeps): Resolved {
 
 /** rel 是否已是磁盘上的真实知识文档 */
 function kbDocExists(cwd: string, rel: string): boolean {
-  const abs = safeKbAbsAt(join(cwd, "docs/kb"), rel)
+  const abs = safeKbAbsAt(join(cwd, KB_DIR), rel)
   return abs !== null && existsSync(abs)
 }
 

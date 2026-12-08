@@ -14,8 +14,9 @@ import {
 } from "node:fs"
 import { randomUUID } from "node:crypto"
 import { dirname, join, relative, resolve, sep } from "node:path"
+import { KB_DIR } from "../core/data-layout.ts"
 
-export const KB_DIR = "docs/kb"
+export { KB_DIR }
 export const KB_ROOT = resolve(KB_DIR)
 /** API 读取单个知识文档时的上限；写入端使用同一上限。 */
 export const MAX_KB_FILE_BYTES = 512_000
@@ -252,7 +253,7 @@ export function safeKbAbsAt(root: string, rel: string): string | null {
     return null
   }
 
-  // Lexical containment is not enough: a directory or file below docs/kb may
+  // Lexical containment is not enough: a directory or file below the KB root may
   // be a symlink to secrets elsewhere. Reject symlink components and verify
   // the real path of the nearest existing component before any file operation.
   const rootReal = realPath(rootAbs)
