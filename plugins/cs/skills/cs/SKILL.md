@@ -7,7 +7,7 @@ description: 检索本仓库客服知识库(产品文档 / FAQ / 人工反思沉
 
 本 plugin 内置 stdio MCP server(名 `cs`),暴露单工具 `kb_search`,对本仓库的**客服知识库**做语义检索。
 
-知识库内容 = `docs/kb/` 下灌入的产品/业务文档,按主题分目录:`register`(注册)、`token`(令牌)、`cli`(命令行接入)、`ccswitch`、`paint`(绘图)、`tos`(条款)、`faq`、`advanced`,外加人工反思沉淀的条目(`doc=human-reflection`)。检索命中的片段来自这些文档。
+知识库内容 = `data/kb/` 下灌入的产品/业务文档,按主题分目录:`register`(注册)、`token`(令牌)、`cli`(命令行接入)、`ccswitch`、`paint`(绘图)、`tos`(条款)、`faq`、`advanced`,外加人工反思沉淀的条目(`doc=human-reflection`)。检索命中的片段来自这些文档。
 
 ## 铁律:事实性问题先检索,严格依据结果作答
 
@@ -38,5 +38,5 @@ description: 检索本仓库客服知识库(产品文档 / FAQ / 人工反思沉
 
 - 模型 `Xenova/bge-small-zh-v1.5`,本地跑,`pooling=mean` + `normalize`。
 - 向量近邻:`sqlite-vec` 的 `kb_vec MATCH` + `k=5`,join `kb_chunks` 取正文。
-- DB 只读打开(`DB_PATH` 由父进程传,缺省 `data/agent.db`),**不建表、不迁移、不写入**;灌库另走 `scripts/ingest.ts`(读 `docs/kb/`)。
+- DB 只读打开(`DB_PATH` 由父进程传,缺省 `data/agent.db`),**不建表、不迁移、不写入**;灌库另走 `scripts/ingest.ts`(读 `data/kb/`)。
 - Server 为 TypeScript,Node(v22.6+/24)原生 strip 直跑;依赖(SDK / better-sqlite3 / sqlite-vec / zod)从 repo 根 node_modules 解析。

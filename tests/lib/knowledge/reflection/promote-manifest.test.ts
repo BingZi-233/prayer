@@ -8,7 +8,7 @@ import {
   type PromoteManifestInput,
 } from "@/lib/knowledge/reflection/promote-manifest"
 
-/** 所有路径字段都是「相对 docs/kb」的 posix 路径,渲染时才加前缀。 */
+/** 所有路径字段都是「相对 data/kb」的 posix 路径,渲染时才加前缀。 */
 function input(over: Partial<PromoteManifestInput> = {}): PromoteManifestInput {
   return {
     chunkId: 42,
@@ -64,17 +64,17 @@ describe("formatDate / sha256Hex", () => {
 })
 
 describe("promoteManifest", () => {
-  it("升格 merge:每个路径字段都带 docs/kb 前缀", () => {
+  it("升格 merge:每个路径字段都带 data/kb 前缀", () => {
     const md = promoteManifest(input())
     expect(md).toContain(
       "- decision：merge（追加到既有 canonical 文档，非新建文件）"
     )
-    expect(md).toContain("- target：docs/kb/retrieval/faq/api-errors.md")
-    expect(md).toContain("- original_path：docs/kb/retrieval/faq/api-errors.md")
-    expect(md).toContain("- active_path：docs/kb/retrieval/faq/api-errors.md")
+    expect(md).toContain("- target：data/kb/retrieval/faq/api-errors.md")
+    expect(md).toContain("- original_path：data/kb/retrieval/faq/api-errors.md")
+    expect(md).toContain("- active_path：data/kb/retrieval/faq/api-errors.md")
     expect(md).toContain("- retired_path：无（未发生迁移/下线）")
     expect(md).toContain(
-      "- pre-edit snapshot：docs/kb/_meta/2026-09-16-promote-42-pre-edit.md.disabled"
+      "- pre-edit snapshot：data/kb/_meta/2026-09-16-promote-42-pre-edit.md.disabled"
     )
   })
 
@@ -123,17 +123,17 @@ describe("promoteManifest", () => {
       "- decision：merge（历史迁移：原 promoted/ 文件并入既有 canonical 文档）"
     )
     expect(md).toContain(
-      "- original_path：docs/kb/promoted/reflection-198794.md"
+      "- original_path：data/kb/promoted/reflection-198794.md"
     )
     expect(md).toContain(
-      "- retired_path：docs/kb/promoted/reflection-198794.md.disabled"
+      "- retired_path：data/kb/promoted/reflection-198794.md.disabled"
     )
     expect(md).toContain("## 迁移说明")
     expect(md).toContain(
       "- 缘由：promoted/ 是历史层,而原文件仍是 ingest 可见的活跃语料"
     )
     expect(md).toContain(
-      "- 退役为：docs/kb/promoted/reflection-198794.md.disabled"
+      "- 退役为：data/kb/promoted/reflection-198794.md.disabled"
     )
     // 迁移只改磁盘,向量要等显式授权后重建:写成"不需要"就是假记录,
     // 且与它自己那行「本次写入向量段数」自相矛盾

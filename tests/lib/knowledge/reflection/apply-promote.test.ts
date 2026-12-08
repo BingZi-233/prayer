@@ -99,7 +99,7 @@ describe("applyPromote", () => {
     // 原反思条目已删
     expect(repo.countReflectionEntries()).toBe(0)
     // 写在 retrieval/ 下,历史层 promoted/ 不再出现
-    expect([...fs.files.keys()]).toContain("/w/docs/kb/retrieval/faq/refund.md")
+    expect([...fs.files.keys()]).toContain("/w/data/kb/retrieval/faq/refund.md")
     expect([...fs.files.keys()].some((k) => k.includes("/promoted/"))).toBe(
       false
     )
@@ -317,7 +317,7 @@ describe("applyPromote", () => {
   it("默认写盘使用同目录临时文件并原子替换", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      mkdirSync(join(root, "docs/kb"), { recursive: true })
+      mkdirSync(join(root, "data/kb"), { recursive: true })
       const repo = makeRepo()
       const id = seedReflection(repo)
 
@@ -331,7 +331,7 @@ describe("applyPromote", () => {
       })
 
       expect(r.ok).toBe(true)
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       expect(readFileSync(join(dir, "refund.md"), "utf8")).toBe(
         `${unit().content}\n`
       )
@@ -344,7 +344,7 @@ describe("applyPromote", () => {
   it("merge:读旧正文后追加单元,并先写 pre-edit 快照", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, "refund.md"), "旧的正文\n")
       const repo = makeRepo()
@@ -364,33 +364,33 @@ describe("applyPromote", () => {
       expect(readFileSync(join(dir, "refund.md"), "utf8")).toBe(
         `旧的正文\n\n${unit().content}\n`
       )
-      const meta = readdirSync(join(root, "docs/kb/_meta"))
+      const meta = readdirSync(join(root, "data/kb/_meta"))
       expect(meta).toContain(`${DATE}-promote-1-pre-edit.md.disabled`)
       expect(meta).toContain(`${DATE}-promote-1-manifest.md.disabled`)
       expect(
         readFileSync(
-          join(root, `docs/kb/_meta/${DATE}-promote-1-pre-edit.md.disabled`),
+          join(root, `data/kb/_meta/${DATE}-promote-1-pre-edit.md.disabled`),
           "utf8"
         )
       ).toBe("旧的正文\n")
       const manifest = readFileSync(
-        join(root, `docs/kb/_meta/${DATE}-promote-1-manifest.md.disabled`),
+        join(root, `data/kb/_meta/${DATE}-promote-1-manifest.md.disabled`),
         "utf8"
       )
       expect(manifest).toContain("- result：committed")
-      // 台账里的路径是「相对 docs/kb」,前缀由生成器补:重复前缀会让审计记录指向
-      // 不存在的 docs/kb/docs/kb/... ,而这正是台账要防的自相矛盾。
-      expect(manifest).toContain("- target：docs/kb/retrieval/faq/refund.md")
+      // 台账里的路径是「相对 data/kb」,前缀由生成器补:重复前缀会让审计记录指向
+      // 不存在的 data/kb/data/kb/... ,而这正是台账要防的自相矛盾。
+      expect(manifest).toContain("- target：data/kb/retrieval/faq/refund.md")
       expect(manifest).toContain(
-        "- original_path：docs/kb/retrieval/faq/refund.md"
+        "- original_path：data/kb/retrieval/faq/refund.md"
       )
       expect(manifest).toContain(
-        "- active_path：docs/kb/retrieval/faq/refund.md"
+        "- active_path：data/kb/retrieval/faq/refund.md"
       )
       expect(manifest).toContain(
-        `- pre-edit snapshot：docs/kb/_meta/${DATE}-promote-1-pre-edit.md.disabled`
+        `- pre-edit snapshot：data/kb/_meta/${DATE}-promote-1-pre-edit.md.disabled`
       )
-      expect(manifest).not.toContain("docs/kb/docs/kb")
+      expect(manifest).not.toContain("data/kb/data/kb")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -399,7 +399,7 @@ describe("applyPromote", () => {
   it("崩溃恢复:目标文档已含该单元时重算同一正文,不重复追加", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       // 复现「rename 成功、DB 事务未提交」的崩溃残局:磁盘已是 P0+单元,
       // 台账 committed,但反思条目仍 approved(所以下一轮会自动重试)。
@@ -434,7 +434,7 @@ describe("applyPromote", () => {
   it("崩溃恢复(边界):残局恰为 MAX_MERGE_CHUNKS+1 段时去重仍收敛", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       // 首次 merge 时 P0 恰为 MAX_MERGE_CHUNKS 段(不 > 上限,放行),崩溃后残局
       // 多一段。若尺寸闸门排在去重之前,重试会一直撞「目标文档过大」而永不收敛:
@@ -466,7 +466,7 @@ describe("applyPromote", () => {
   it("merge 目标不存在:失败且不新建", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      mkdirSync(join(root, "docs/kb/retrieval/faq"), { recursive: true })
+      mkdirSync(join(root, "data/kb/retrieval/faq"), { recursive: true })
       const repo = makeRepo()
       const id = seedReflection(repo)
 
@@ -480,7 +480,7 @@ describe("applyPromote", () => {
       })
 
       expect(r).toEqual({ ok: false, reason: "目标文档不存在" })
-      expect(existsSync(join(root, "docs/kb/retrieval/faq/refund.md"))).toBe(
+      expect(existsSync(join(root, "data/kb/retrieval/faq/refund.md"))).toBe(
         false
       )
       expect(repo.countReflectionEntries()).toBe(1)
@@ -492,7 +492,7 @@ describe("applyPromote", () => {
   it("new 目标已存在:拒绝覆盖既有 canonical 文档", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, "refund.md"), "别人的 canonical 文档\n")
       const repo = makeRepo()
@@ -520,7 +520,7 @@ describe("applyPromote", () => {
   it("merge 到超段文档:拒绝合并", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       // 段数超过 MAX_MERGE_CHUNKS
       writeFileSync(
@@ -604,7 +604,7 @@ describe("applyPromote", () => {
   it("embed 失败:保留现有正式文件且不留临时文件", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       const target = join(dir, "refund.md")
       writeFileSync(target, "旧版本\n")
@@ -633,7 +633,7 @@ describe("applyPromote", () => {
   it("DB 失败:恢复现有正式文件、清理临时文件、台账标 rolled_back", async () => {
     const root = mkdtempSync(join(tmpdir(), "prayer-promote-"))
     try {
-      const dir = join(root, "docs/kb/retrieval/faq")
+      const dir = join(root, "data/kb/retrieval/faq")
       mkdirSync(dir, { recursive: true })
       const target = join(dir, "refund.md")
       writeFileSync(target, "旧版本\n")
@@ -660,7 +660,7 @@ describe("applyPromote", () => {
       expect(repo.countReflectionEntries()).toBe(1)
       expect(
         readFileSync(
-          join(root, `docs/kb/_meta/${DATE}-promote-1-manifest.md.disabled`),
+          join(root, `data/kb/_meta/${DATE}-promote-1-manifest.md.disabled`),
           "utf8"
         )
       ).toContain("- result：rolled_back")

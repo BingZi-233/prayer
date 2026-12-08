@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import {
   isKbRelPath,
   isKbIngestibleRelPath,
@@ -19,6 +19,7 @@ import {
   safeKbAbs,
   safeKbAbsAt,
   writeKbFileNoFollow,
+  KB_DIR,
   KB_ROOT,
   createKbFileNoFollow,
 } from "@/lib/knowledge/kb-path"
@@ -45,10 +46,16 @@ describe("kb-path", () => {
     expect(isKbIngestibleRelPath("promoted/_archive/old.md")).toBe(false)
   })
   it("safeKbAbs 解析到 KB_ROOT 下", () => {
-    const p = safeKbAbs("faq/x.md")
-    expect(p).toBeTruthy()
-    expect(p!.startsWith(KB_ROOT)).toBe(true)
+    expect(KB_DIR).toBe("data/kb")
+    expect(KB_ROOT).toBe(resolve(KB_DIR))
     expect(safeKbAbs("../x.md")).toBeNull()
+    // 根目录可以尚不存在(迁移前)。用临时根覆盖「未创建的文件仍落在根内」。
+    const root = mkdtempSync(join(tmpdir(), "prayer-kb-root-"))
+    try {
+      expect(safeKbAbsAt(root, "faq/x.md")).toBe(join(root, "faq", "x.md"))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it("拒绝 KB 根下指向外部的文件与目录 symlink", () => {

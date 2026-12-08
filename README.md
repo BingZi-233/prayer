@@ -180,7 +180,7 @@ cp .env.example .env
 
 ### 3. 准备知识库
 
-将 Markdown 等知识文档放入 `docs/kb/`，然后执行：
+将 Markdown 等知识文档放入 `data/kb/`，然后执行：
 
 ```bash
 pnpm ingest
@@ -189,8 +189,9 @@ pnpm ingest
 摄入过程会生成本地 embedding 并写入生产 SQLite 的 sqlite-vec 索引；执行前后可用只读
 `pnpm kb:freshness` 核对文件、分块和向量维度，报告失败时应先取得授权再做受控重建。
 生产重建前请暂停 PM2/后台写入任务，避免 CLI 与运行中的进程并发修改索引。
-`docs/kb/_archive/` 中的可见 Markdown/TXT 不会进入生产入库。`docs/kb/` 默认不纳入版本
-控制，生产环境建议使用受控目录、挂载卷或通过管理后台维护。
+`data/kb/_archive/` 中的可见 Markdown/TXT 不会进入生产入库。`data/kb/` 默认不纳入版本
+控制，生产环境建议使用受控目录、挂载卷或通过管理后台维护。进程启动时会把旧的
+`docs/kb`、`logs`、`docs/kb-audit`、`.kb-artifacts` 迁入 `data/`，已存在的目标文件不覆盖。
 
 ### 4. 构建并启动
 
@@ -359,7 +360,7 @@ pnpm typecheck    # TypeScript 检查
 pnpm lint         # ESLint
 pnpm test         # Vitest
 pnpm check        # typecheck + lint + test
-pnpm kb:freshness # 只读核对 docs/kb 与 SQLite 分块/向量是否一致
+pnpm kb:freshness # 只读核对 data/kb 与 SQLite 分块/向量是否一致
 pnpm security:permissions # 只读审计；确认后用 `pnpm security:permissions -- --apply` 收紧到 600
 pnpm db:report # 只读 JSON 运行报告，供外部调度/监控采集
 pnpm db:restore-drill ./backups/agent.db # 临时副本恢复演练，不接触运行 DB
@@ -392,10 +393,10 @@ lib/runtime.ts          L4 组合根：装配全部运行时能力
 lib/runtime/            L4 组合根纯函数：配置映射、串行队列、状态视图
 plugins/                本地业务插件、Skill 与 MCP server
 scripts/                知识库摄入、数据库维护脚本
-docs/kb/                业务知识源文件（默认不入 Git）
+data/                   运行时数据（默认不入 Git）：数据库、SDK 配置、知识库、日志、审计与回放产物
+data/kb/                业务知识源文件
+data/logs/              PM2 与运行日志
 docs/assets/            README 与产品文档视觉素材
-data/                   运行时数据库与 SDK 配置（默认不入 Git）
-logs/                   PM2 与运行日志（默认不入 Git）
 tests/architecture/     分层与旧路径退役护栏
 ```
 

@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 类型检查：`pnpm typecheck`（`tsc --noEmit`）
 - Lint：`pnpm lint` / 格式化：`pnpm format`
 - 测试全部：`pnpm test`；单个：`pnpm vitest run tests/lib/conversation/session.test.ts` 或按名 `pnpm vitest run -t "名字"`
-- 知识库入库：`pnpm ingest`（读 `docs/kb/**` → 本地嵌入 → sqlite-vec,幂等）
+- 知识库入库：`pnpm ingest`（读 `data/kb/**` → 本地嵌入 → sqlite-vec,幂等）
 - prompt 离线回放：`pnpm prompt:replay`（历史问题 × prompt 变体对比；`--dry-run` 只打印渲染正文）
 - DB 运维/安全/KB 质检：`pnpm db:check|db:report|db:backup|db:restore-drill|db:retention`、`pnpm security:permissions`、`pnpm kb:audit|kb:freshness`
 - 三件套一键：`pnpm check`（= typecheck + lint + test）
@@ -40,7 +40,7 @@ GitHub Actions 在 PR 与 main 推送时运行 `pnpm check` 和生产构建。�
 
 ## 仓库结构
 
-根级 `proxy.ts`（Next16 Proxy 层:同源校验/TRUST_PROXY/请求体上限,配合 next.config 的安全 headers）、`app/`（App Router:`/admin/*` 页面 + `/api/*` 与 `/health` `/login` 路由）、`lib/`（五层:`core/` 无依赖的纯工具与地基（SQLite 数据访问与迁移、配置、日志、事件总线、通道词汇、UI 展示纯函数）、`channels/` 通道（QQ/TG,元数据在 `lib/core/chat/channel-meta.ts`）、`model/` 模型基座（SDK 环境与 query options、工具白名单、prompt 构造与 system prompt、drain、嵌入、JSON 输出、超时、用量计量）、`knowledge/` 知识库与反思、`conversation/` 会话与编排（Agent、网关、缓冲区、人工接管、后台循环、pollers）、以及组合根 `runtime.ts` 与 `lib/runtime/`）、`.agents/`（skills 真身所在,`.claude/skills/*` 全是指向它的 symlink）、`plugins/`（`cs`/`packyapi` 本地 MCP server）、`scripts/`（ingest、db-maintenance、check-permissions、KB 质检）、`components/`+`hooks/`（管理后台 UI 组件）、`docs/`（`development.md`/`data-access.md`/`database-operations.md`,`docs/kb/` 为知识库源,gitignore）、`data/`+`logs/`（gitignore)。
+根级 `proxy.ts`（Next16 Proxy 层:同源校验/TRUST_PROXY/请求体上限,配合 next.config 的安全 headers）、`app/`（App Router:`/admin/*` 页面 + `/api/*` 与 `/health` `/login` 路由）、`lib/`（五层:`core/` 无依赖的纯工具与地基（SQLite 数据访问与迁移、配置、日志、事件总线、通道词汇、UI 展示纯函数）、`channels/` 通道（QQ/TG,元数据在 `lib/core/chat/channel-meta.ts`）、`model/` 模型基座（SDK 环境与 query options、工具白名单、prompt 构造与 system prompt、drain、嵌入、JSON 输出、超时、用量计量）、`knowledge/` 知识库与反思、`conversation/` 会话与编排（Agent、网关、缓冲区、人工接管、后台循环、pollers）、以及组合根 `runtime.ts` 与 `lib/runtime/`）、`.agents/`（skills 真身所在,`.claude/skills/*` 全是指向它的 symlink）、`plugins/`（`cs`/`packyapi` 本地 MCP server）、`scripts/`（ingest、db-maintenance、check-permissions、KB 质检）、`components/`+`hooks/`（管理后台 UI 组件）、`docs/`（`development.md`/`data-access.md`/`database-operations.md`）、`data/`（数据库、SDK 配置、`data/kb` 知识库、`data/logs` 日志、审计与回放产物,gitignore;启动时从 `docs/kb`、`logs`、`docs/kb-audit`、`.kb-artifacts` 迁入)。
 
 ## Git 约定
 

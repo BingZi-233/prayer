@@ -1280,7 +1280,7 @@ describe("v6 读侧计数与单行取值", () => {
     repo.insertKbEntry(
       "kb-other",
       "正式文档",
-      "docs/kb/x.md",
+      "data/kb/x.md",
       new Float32Array([1, 0, 0])
     )
 
@@ -1342,7 +1342,7 @@ describe("沉淀条目摘要与详情", () => {
     repo.insertKbEntry(
       "kb-other",
       "正式文档不算条目",
-      "docs/kb/x.md",
+      "data/kb/x.md",
       new Float32Array([1, 0, 0])
     )
 

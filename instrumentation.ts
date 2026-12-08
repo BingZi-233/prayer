@@ -9,6 +9,9 @@ export function shouldBootRuntime(
 
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return
+  // 知识库、日志和本地产物从旧目录迁入 data/。server.ts 已跑过一次时这里是空操作。
+  const { bootRuntimeDirs } = await import("./lib/core/data-layout")
+  bootRuntimeDirs()
   // 实时刷新:bus/logger → liveHub。跳过 runtime 时也接,后台仍能实时看日志。
   const { bindLiveSources } = await import("./lib/core/live/sources")
   bindLiveSources()

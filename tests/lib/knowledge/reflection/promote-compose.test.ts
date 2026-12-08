@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { existsSync, readdirSync } from "node:fs"
 import { resolve } from "node:path"
+import { KB_DIR } from "@/lib/core/data-layout"
 import {
   COMPOSE_FIELD_MAX,
   COMPOSE_OUTPUT_SCHEMA,
@@ -30,14 +31,15 @@ const unit = (over: Partial<ComposeUnit> = {}): ComposeUnit => ({
   ...over,
 })
 
-// docs/kb/** 是 gitignore 的(.gitignore:47),只有 .gitkeep 进版本库,CI 是裸
-// checkout + pnpm check——所以在 CI 里这棵树根本不存在。这条不变量在 CI 无意义
-// (没有语料可比),但在任何有语料树的机器上照常生效,而域改名只会在那种机器上做。
-// 不用 existsSync 直接断言,否则 `pnpm check` 会在 CI 里 ENOENT 红掉。
-const RETRIEVAL_ROOT = resolve("docs/kb/retrieval")
+// 语料在 data/kb/retrieval。旧进程还在跑时目录可能仍在 docs/kb，测试不搬文件。
+// CI 裸检出没有语料，这条不变量在 CI 无意义。
+const RETRIEVAL_ROOT =
+  [resolve(KB_DIR, "retrieval"), resolve("docs/kb/retrieval")].find((dir) =>
+    existsSync(dir)
+  ) ?? ""
 
-describe.skipIf(!existsSync(RETRIEVAL_ROOT))("RETRIEVAL_DOMAINS", () => {
-  it("白名单与 docs/kb/retrieval 下的实际目录一致", () => {
+describe.skipIf(RETRIEVAL_ROOT === "")("RETRIEVAL_DOMAINS", () => {
+  it("白名单与 retrieval 下的实际目录一致", () => {
     const dirs = readdirSync(RETRIEVAL_ROOT, { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => d.name)

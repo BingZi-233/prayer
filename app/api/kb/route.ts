@@ -26,7 +26,7 @@ export async function GET(): Promise<NextResponse> {
       )
       .sort()
   } catch (err) {
-    // A fresh checkout may not have created docs/kb yet; that is an empty
+    // A fresh checkout may not have created data/kb yet; that is an empty
     // corpus, but permission/I/O failures must not look like a healthy empty
     // result to the admin UI.
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") {

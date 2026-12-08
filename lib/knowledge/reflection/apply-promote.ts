@@ -4,6 +4,7 @@ import { mkdir, rename, unlink, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { Repo } from "../../core/db/repo"
 import {
+  KB_DIR,
   MAX_KB_FILE_BYTES,
   readKbFileBoundedNoFollow,
   safeKbAbsAt,
@@ -29,7 +30,7 @@ export type PromoteResult =
 
 /** 第二阶段成文后的升格单元,由 promote-compose 的 composePromotion 产出。 */
 export interface PromoteUnit {
-  /** 目标文档相对 docs/kb 的 posix 路径,必须是 retrieval/ 下的 canonical 文档 */
+  /** 目标文档相对知识库根的 posix 路径,必须是 retrieval/ 下的 canonical 文档 */
   doc: string
   /** merge=读旧正文后追加;new=新建文件 */
   kind: "merge" | "new"
@@ -44,7 +45,7 @@ export interface ApplyPromoteOpts {
   chunkId: number
   unit: PromoteUnit
   embed: (text: string) => Promise<Float32Array>
-  /** 知识库根目录(含 docs/kb 的上一级 cwd)。缺省 process.cwd() */
+  /** 仓库根目录。知识库在其下的 data/kb。缺省 process.cwd() */
   cwd?: string
   now?: () => number
   /** 可注入写盘,测试用 */
@@ -89,7 +90,7 @@ function readPreviousFile(abs: string): string | undefined {
 
 /**
  * 将一条 human-reflection 升格为正式文档:
- * 1. 先在 docs/kb/_meta 落 pre-edit 快照与 manifest(含两侧 SHA-256)
+ * 1. 先在 data/kb/_meta 落 pre-edit 快照与 manifest(含两侧 SHA-256)
  * 2. 写目标 canonical 文档(merge 时读旧正文后追加)
  * 3. 重新分块、embed 写入 kb_chunks(doc=相对路径),同事务物理删除原反思 chunk
  *
@@ -121,7 +122,7 @@ async function applyPromoteUnlocked(
 
   const rel = unit.doc
   const cwd = opts.cwd ?? process.cwd()
-  const kbRoot = join(cwd, "docs/kb")
+  const kbRoot = join(cwd, KB_DIR)
   const now = opts.now ?? (() => Date.now())
   const defaultFs = !opts.writeFileFn && !opts.mkdirFn
   // If either operation uses the real filesystem, validate the path. A single
@@ -131,7 +132,7 @@ async function applyPromoteUnlocked(
   const guardedAbs = safeKbAbsAt(kbRoot, rel)
   if (needsPathGuard && !guardedAbs)
     return { ok: false, reason: "知识库路径非法" }
-  const abs = guardedAbs ?? join(cwd, "docs/kb", rel)
+  const abs = guardedAbs ?? join(cwd, KB_DIR, rel)
   const mkdirFn =
     opts.mkdirFn ??
     ((d: string) => mkdir(d, { recursive: true }).then(() => undefined))

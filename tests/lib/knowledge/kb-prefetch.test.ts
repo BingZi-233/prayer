@@ -9,7 +9,7 @@ import type { KbHit } from "@/lib/core/db/repo"
 const hit = (id: number, content: string, distance: number): KbHit => ({
   id,
   content,
-  source: "docs/kb/faq.md",
+  source: "data/kb/faq.md",
   distance,
 })
 
