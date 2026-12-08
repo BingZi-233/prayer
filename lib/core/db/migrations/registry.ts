@@ -12,6 +12,10 @@ import { migrateToVersion9 } from "./v9-outbox.ts"
 import { migrateToVersion10 } from "./v10-audit.ts"
 import { migrateToVersion11, repairVersion11 } from "./v11-review-ledger.ts"
 import { migrateToVersion12, repairVersion12 } from "./v12-name-cache-chat.ts"
+import {
+  migrateToVersion13,
+  repairVersion13,
+} from "./v13-session-outbox-state.ts"
 
 /**
  * 新迁移只追加到此表，版本号必须连续递增。
@@ -83,6 +87,12 @@ export const MIGRATIONS: readonly MigrationStep[] = [
     name: "群名缓存按通道与文本 chat_id",
     up: migrateToVersion12,
     repair: repairVersion12,
+  },
+  {
+    version: 13,
+    name: "会话显式状态纪元与出站死信终态",
+    up: migrateToVersion13,
+    repair: repairVersion13,
   },
 ]
 

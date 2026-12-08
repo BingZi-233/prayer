@@ -9,15 +9,19 @@ import {
 import { Input } from "@/components/ui/input"
 import { SectionCard } from "@/components/admin/section-card"
 
-import { msToMin, minToMs, msToHr, hrToMs } from "./form-values"
+import { msToMin, msToHr } from "./form-values"
 import type { ConfigForm } from "./use-config-form"
 
 export function ReflectSettings({
   cfg,
-  setCfg,
   updateField,
   fieldValue,
-}: Pick<ConfigForm, "cfg" | "setCfg" | "updateField" | "fieldValue"> & {}) {
+  unitValue,
+  updateUnitMs,
+}: Pick<
+  ConfigForm,
+  "cfg" | "updateField" | "fieldValue" | "unitValue" | "updateUnitMs"
+>) {
   return (
     <SectionCard
       title="反思(知识沉淀)"
@@ -25,40 +29,40 @@ export function ReflectSettings({
     >
       <FieldGroup>
         <Field>
-          <FieldLabel>扫描间隔(分钟)</FieldLabel>
+          <FieldLabel htmlFor="reflectScanMin">扫描间隔(分钟)</FieldLabel>
           <Input
+            id="reflectScanMin"
             inputMode="numeric"
-            value={msToMin(cfg.reflectScanMs)}
+            value={unitValue("reflectScanMs", msToMin(cfg.reflectScanMs))}
             onChange={(e) =>
-              setCfg({ ...cfg, reflectScanMs: minToMs(e.target.value) })
+              updateUnitMs("reflectScanMs", e.target.value, 60_000)
             }
           />
           <FieldDescription>默认 5 分钟。</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel>回看窗口(分钟)</FieldLabel>
+          <FieldLabel htmlFor="reflectLookbackMin">回看窗口(分钟)</FieldLabel>
           <Input
+            id="reflectLookbackMin"
             inputMode="numeric"
-            value={msToMin(cfg.reflectLookbackMs)}
+            value={unitValue(
+              "reflectLookbackMs",
+              msToMin(cfg.reflectLookbackMs)
+            )}
             onChange={(e) =>
-              setCfg({
-                ...cfg,
-                reflectLookbackMs: minToMs(e.target.value),
-              })
+              updateUnitMs("reflectLookbackMs", e.target.value, 60_000)
             }
           />
           <FieldDescription>默认 120 分钟(2 小时)。</FieldDescription>
         </Field>
         <Field>
-          <FieldLabel>静置阈值(分钟)</FieldLabel>
+          <FieldLabel htmlFor="reflectSettleMin">静置阈值(分钟)</FieldLabel>
           <Input
+            id="reflectSettleMin"
             inputMode="numeric"
-            value={msToMin(cfg.reflectSettleMs)}
+            value={unitValue("reflectSettleMs", msToMin(cfg.reflectSettleMs))}
             onChange={(e) =>
-              setCfg({
-                ...cfg,
-                reflectSettleMs: minToMs(e.target.value),
-              })
+              updateUnitMs("reflectSettleMs", e.target.value, 60_000)
             }
           />
           <FieldDescription>默认 10 分钟。</FieldDescription>
@@ -73,15 +77,13 @@ export function ReflectSettings({
           />
         </Field>
         <Field>
-          <FieldLabel>自动升格周期(小时)</FieldLabel>
+          <FieldLabel htmlFor="reflectPromoteHr">自动升格周期(小时)</FieldLabel>
           <Input
+            id="reflectPromoteHr"
             inputMode="numeric"
-            value={msToHr(cfg.reflectPromoteMs)}
+            value={unitValue("reflectPromoteMs", msToHr(cfg.reflectPromoteMs))}
             onChange={(e) =>
-              setCfg({
-                ...cfg,
-                reflectPromoteMs: hrToMs(e.target.value),
-              })
+              updateUnitMs("reflectPromoteMs", e.target.value, 3_600_000)
             }
           />
           <FieldDescription>

@@ -13,6 +13,12 @@ export interface IncomingMessage {
   rawText: string
   atList: string[]
   botMentioned?: boolean
+  /** 用户直接引用/回复了本机器人的消息(无需手打 @bot 即视为触发) */
+  repliedToBot?: boolean
+  /** 被引用消息的发送者 ID(如 OneBot get_msg 回查到的 sender.user_id) */
+  quotedUserId?: string
+  /** 发送者即为当前通道机器人自身(跨渠道统一自回声过滤) */
+  isSelf?: boolean
   senderRole?: string // OneBot 群角色:owner / admin / member(反思识别人工回复用)
   images?: ImageInput[] // 顶层 + 引用/转发内嵌的图片(已下载 base64)
   quoted?: string // 引用回复:被引消息的文本(get_msg 回查)

@@ -3,6 +3,26 @@ import { redactDiagnostic } from "./log-context"
 export type ApiResponse<T> =
   { ok: true; data: T } | { ok: false; error: string; outcomeUnknown?: true }
 
+const unauthorizedListeners = new Set<() => void>()
+
+/** 订阅 HTTP 401 登录失效信号(供 live-socket 停止无效重连循环并标记未授权状态)。 */
+export function onApiUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
+
+function emitUnauthorized(): void {
+  for (const fn of [...unauthorizedListeners]) {
+    try {
+      fn()
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 const timedOut = (error: unknown) =>
   error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)
 
@@ -11,6 +31,7 @@ function responseFailure(
   mutation: boolean,
   timeout = false
 ): ApiResponse<never> {
+  if (status === 401) emitUnauthorized()
   const code = status ? `（HTTP ${status}）` : ""
   const reason =
     status === 401
@@ -89,19 +110,27 @@ export async function readApiResponse<T>(
   return responseFailure(response.status, mutation)
 }
 
+export interface FetchApiInit extends RequestInit {
+  /** 单次请求超时毫秒；长耗时操作(如重建向量索引/安装插件)可显式放宽，默认 30s。 */
+  timeoutMs?: number
+}
+
 /** 单次请求;写操作连接中断时结果未知,不得自动重发。 */
 export async function fetchApi<T>(
   url: string,
-  init?: RequestInit
+  init?: FetchApiInit
 ): Promise<ApiResponse<T>> {
+  const { timeoutMs = 30_000, ...reqInit } = init ?? {}
   const mutation = !["GET", "HEAD"].includes(
-    (init?.method ?? "GET").toUpperCase()
+    (reqInit.method ?? "GET").toUpperCase()
   )
   try {
     return await readApiResponse<T>(
       await fetch(url, {
-        ...init,
-        signal: init?.signal ?? AbortSignal.timeout(30_000),
+        ...reqInit,
+        signal:
+          reqInit.signal ??
+          (timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined),
       }),
       { mutation }
     )

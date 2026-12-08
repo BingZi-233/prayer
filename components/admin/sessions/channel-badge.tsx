@@ -2,16 +2,21 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/core/utils"
 import { sessionKeyParts } from "@/lib/core/chat/group-name"
 import { channelLabel } from "@/lib/core/chat/channel-labels"
+import type { ChannelId } from "@/lib/core/chat/types"
 
-/** 从来源 session key 解析渠道，展示为小徽章 */
+/** 从来源 session key 或显式 channel 展示渠道小徽章 */
 export function ChannelBadge({
   sessionKey,
+  channel: explicitChannel,
   className,
 }: {
-  sessionKey: string
   className?: string
-}) {
-  const channel = sessionKeyParts(sessionKey)?.channel ?? "qq"
+} & (
+  | { sessionKey: string; channel?: undefined }
+  | { channel: ChannelId; sessionKey?: undefined }
+)) {
+  const channel =
+    explicitChannel ?? sessionKeyParts(sessionKey ?? "")?.channel ?? "qq"
   const label = channelLabel(channel)
   return (
     <Badge

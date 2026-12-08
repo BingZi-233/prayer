@@ -10,24 +10,37 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import { createSessionListCoordinator } from "@/components/admin/session-polling"
 import { subscribeLive } from "@/components/admin/live-socket"
-import { useGroupNames, useMemberNames } from "@/lib/core/chat/group-name"
-import type { Sess, Msg, Filter } from "./types"
+import {
+  sessionKeyParts,
+  useGroupNames,
+  useMemberNames,
+} from "@/lib/core/chat/group-name"
+import { fetchApi } from "@/lib/core/http-client"
+import type { ChannelFilter, Filter, Msg, Sess } from "./types"
+
+function readFilterFromParams(params: Pick<URLSearchParams, "get">): Filter {
+  if (params.get("human") === "1") return "human"
+  if (params.get("active") === "1") return "active"
+  return "all"
+}
 
 export function useSessionSelection() {
   const router = useRouter()
   const params = useSearchParams()
   const [sessions, setSessions] = useState<Sess[] | null>(null)
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState<string | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [active, setActive] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [transcriptError, setTranscriptError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState("")
   const deferredQuery = useDeferredValue(query)
-  const [filter, setFilter] = useState<Filter>(() => {
-    if (params.get("human") === "1") return "human"
-    if (params.get("active") === "1") return "active"
-    return "all"
-  })
+  const [filter, setFilter] = useState<Filter>(() =>
+    readFilterFromParams(params)
+  )
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all")
   const [showTools, setShowTools] = useState(false)
 
   const activeKeyRef = useRef<string | null>(null)
@@ -36,15 +49,18 @@ export function useSessionSelection() {
   const mountedRef = useRef(false)
   const isMounted = useCallback(() => mountedRef.current, [])
   const commitSessions = useCallback((next: Sess[] | null) => {
+    setListLoading(false)
     if (next) {
       sessionsRef.current = next
       setSessions(next)
+      setListError(null)
     }
   }, [])
   const filterRef = useRef(filter)
   const transcriptGenRef = useRef(0)
+  const transcriptAbortRef = useRef<AbortController | null>(null)
   const lastHandledUrlKeyRef = useRef<string | null | undefined>(undefined)
-  const writingUrlKeyRef = useRef<string | null>(null)
+  const writingUrlKeyRef = useRef<string | null | undefined>(undefined)
 
   const { label } = useGroupNames()
   const memberName = useMemberNames((sessions ?? []).map((s) => s.key))
@@ -80,21 +96,39 @@ export function useSessionSelection() {
 
   const loadTranscript = useCallback(
     async (sessionId: string, gen: number, forKey: string) => {
+      transcriptAbortRef.current?.abort()
+      const ctrl = new AbortController()
+      transcriptAbortRef.current = ctrl
       try {
-        const r = await fetch(
-          `/api/sessions/${encodeURIComponent(sessionId)}`
-        ).then((x) => x.json())
+        const r = await fetchApi<Msg[]>(
+          `/api/sessions/${encodeURIComponent(sessionId)}`,
+          { signal: ctrl.signal }
+        )
         if (transcriptGenRef.current !== gen || activeKeyRef.current !== forKey)
           return
-        if (r.ok && mountedRef.current) setMsgs(r.data as Msg[])
+        if (!mountedRef.current) return
+        if (r.ok) {
+          setMsgs(r.data)
+          setTranscriptError(null)
+        } else if (!ctrl.signal.aborted) {
+          setTranscriptError(r.error || "加载对话记录失败")
+        }
       } catch {
-        /* 保持旧 msgs 或空 */
-      } finally {
         if (
+          mountedRef.current &&
+          !ctrl.signal.aborted &&
           transcriptGenRef.current === gen &&
           activeKeyRef.current === forKey
         ) {
-          if (mountedRef.current) setLoading(false)
+          setTranscriptError("加载对话记录失败，请重试")
+        }
+      } finally {
+        if (
+          transcriptGenRef.current === gen &&
+          activeKeyRef.current === forKey &&
+          mountedRef.current
+        ) {
+          setLoading(false)
         }
       }
     },
@@ -117,6 +151,7 @@ export function useSessionSelection() {
       activeKeyRef.current = sess.key
       activeUpdatedAtRef.current = sess.updatedAt
       setActive(sess.key)
+      setTranscriptError(null)
       if (pushUrl) syncUrl(sess.key, filterRef.current)
       const gen = ++transcriptGenRef.current
       setLoading(true)
@@ -126,9 +161,20 @@ export function useSessionSelection() {
     [loadTranscript, syncUrl]
   )
 
+  const retryTranscript = useCallback(() => {
+    const key = activeKeyRef.current
+    if (!key) return
+    const sess = sessionsRef.current?.find((s) => s.key === key)
+    if (sess?.sessionId) {
+      openSession(sess, { pushUrl: false, forceReload: true })
+    }
+  }, [openSession])
+
   const closeSession = useCallback(() => {
+    transcriptAbortRef.current?.abort()
     activeKeyRef.current = null
     setActive(null)
+    setTranscriptError(null)
     syncUrl(null, filterRef.current)
   }, [syncUrl])
 
@@ -141,19 +187,20 @@ export function useSessionSelection() {
       if (!s?.sessionId || activeUpdatedAtRef.current === s.updatedAt) return
       activeUpdatedAtRef.current = s.updatedAt
       const gen = ++transcriptGenRef.current
-      const tr = await fetch(
+      const tr = await fetchApi<Msg[]>(
         `/api/sessions/${encodeURIComponent(s.sessionId)}`
-      ).then((x) => x.json())
+      )
       if (
         mountedRef.current &&
         transcriptGenRef.current === gen &&
         activeKeyRef.current === key &&
         tr.ok
       ) {
-        setMsgs(tr.data as Msg[])
+        setMsgs(tr.data)
+        setTranscriptError(null)
       }
     } catch {
-      /* 静默 */
+      /* 后台增量静默 */
     }
   }, [])
 
@@ -162,8 +209,12 @@ export function useSessionSelection() {
     () =>
       createSessionListCoordinator(
         async (): Promise<Sess[] | null> => {
-          const r = await fetch("/api/sessions").then((x) => x.json())
-          if (r.ok) return r.data as Sess[]
+          const r = await fetchApi<Sess[]>("/api/sessions")
+          if (r.ok) return r.data
+          if (mountedRef.current) {
+            setListError(r.error || "加载会话列表失败")
+            setListLoading(false)
+          }
           return null
         },
         isMounted,
@@ -175,27 +226,49 @@ export function useSessionSelection() {
   /* eslint-enable react-hooks/refs */
   const loadSessions = sessionCoordinator.loadSessions
 
+  // 响应 URL 参数变化(含浏览器前进/后退与外部深链跳转)
   const paramKey = params.get("key")
+  const paramHuman = params.get("human")
+  const paramActive = params.get("active")
   useEffect(() => {
-    if (writingUrlKeyRef.current != null) {
+    const urlFilter: Filter =
+      paramHuman === "1" ? "human" : paramActive === "1" ? "active" : "all"
+    if (
+      urlFilter !== filterRef.current &&
+      writingUrlKeyRef.current === undefined
+    ) {
+      filterRef.current = urlFilter
+      setFilter(urlFilter)
+    }
+
+    if (writingUrlKeyRef.current !== undefined) {
       if (paramKey === writingUrlKeyRef.current) {
-        writingUrlKeyRef.current = null
+        writingUrlKeyRef.current = undefined
       }
       return
     }
     if (paramKey === lastHandledUrlKeyRef.current) return
     lastHandledUrlKeyRef.current = paramKey
-    if (!paramKey) return
+    // 浏览器后退至无 key 的列表页时必须清空 active，修复移动端返回失灵
+    if (!paramKey) {
+      if (activeKeyRef.current !== null) {
+        transcriptAbortRef.current?.abort()
+        activeKeyRef.current = null
+        setActive(null)
+        setTranscriptError(null)
+      }
+      return
+    }
     if (activeKeyRef.current === paramKey) return
     const list = sessionsRef.current
     if (!list) return
     const s = list.find((x) => x.key === paramKey)
     if (s) openSession(s, { pushUrl: false })
-  }, [paramKey, openSession])
+  }, [paramKey, paramHuman, paramActive, openSession])
 
   useEffect(() => {
     if (!sessions?.length) return
-    if (writingUrlKeyRef.current != null) return
+    if (writingUrlKeyRef.current !== undefined) return
     const key = paramKey
     if (!key) return
     if (activeKeyRef.current === key) return
@@ -210,8 +283,6 @@ export function useSessionSelection() {
 
   useEffect(() => {
     mountedRef.current = true
-    // 首次加载 + 之后每次 sessions 主题失效(或实时连接重建)时重取
-    // 隐藏标签页只记 stale,回前台补拉一次
     let stale = false
     void sessionCoordinator.refresh()
     const unsubscribe = subscribeLive(["sessions"], () => {
@@ -229,6 +300,7 @@ export function useSessionSelection() {
     document.addEventListener("visibilitychange", onVisible)
     return () => {
       mountedRef.current = false
+      transcriptAbortRef.current?.abort()
       unsubscribe()
       document.removeEventListener("visibilitychange", onVisible)
     }
@@ -277,11 +349,16 @@ export function useSessionSelection() {
     let base = sessions ?? []
     if (filter === "human") base = base.filter((s) => s.humanMode)
     else if (filter === "active") base = base.filter((s) => s.active)
+    if (channelFilter !== "all") {
+      base = base.filter(
+        (s) => (sessionKeyParts(s.key)?.channel ?? "qq") === channelFilter
+      )
+    }
     return [...base].sort((a, b) => {
       if (!!b.humanMode !== !!a.humanMode) return a.humanMode ? -1 : 1
       return b.updatedAt - a.updatedAt
     })
-  }, [sessions, filter])
+  }, [sessions, filter, channelFilter])
 
   const shown = useMemo(() => {
     if (!deferredQuery.trim()) return list
@@ -313,13 +390,19 @@ export function useSessionSelection() {
 
   return {
     sessions,
+    listLoading,
+    listError,
     msgs,
     active,
     loading,
+    transcriptError,
+    retryTranscript,
     refreshing,
     query,
     setQuery,
     filter,
+    channelFilter,
+    setChannelFilter,
     showTools,
     setShowTools,
     openSession,

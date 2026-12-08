@@ -5,7 +5,11 @@ import { toast } from "sonner"
 import { useLive } from "@/components/live-provider"
 import type { AppConfig as Cfg } from "@/lib/core/config/schema"
 import type { ChannelId, ChatRef } from "@/lib/core/chat/types"
-import { allChannelSecretFields } from "@/lib/core/chat/channel-meta"
+import {
+  allChannelSecretFields,
+  type ChannelSecretField,
+} from "@/lib/core/chat/channel-meta"
+import { fetchApi } from "@/lib/core/http-client"
 import { useConfigLookups } from "./use-config-lookups"
 import {
   qqChatIds,
@@ -28,17 +32,32 @@ type ScalarConfigKey = Exclude<
   undefined
 >
 
+export type UnitMsKey =
+  | "proactiveSilenceMs"
+  | "proactiveScanMs"
+  | "reflectScanMs"
+  | "reflectLookbackMs"
+  | "reflectSettleMs"
+  | "reflectPromoteMs"
+  | "resumeTtlMs"
+
 /** 配置页的取数和保存边界；区块组件只编辑同一份草稿。 */
 export function useConfigForm() {
   const { status } = useLive()
   const [cfg, setCfg] = useState<Cfg | null>(null)
-  /** 上次保存(或加载)时的配置快照,用来判断有没有未保存改动 */
+  /** 上次保存(或加载)时的配置快照,用来判断有没有未保存改动及支持一键还原 */
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** 待加入的 TG chat id 草稿（点添加 / 保存时合并） */
   const [tgChatDraft, setTgChatDraft] = useState("")
   /** 待加入的 QQ 官方机器人群 openid 草稿 */
   const [qqbotChatDraft, setQqbotChatDraft] = useState("")
+  /** 数值输入框的原始字符串草稿：允许输入小数点、退格清空而不立刻强转为 0 或 NaN */
+  const [rawDrafts, setRawDrafts] = useState<Record<string, string>>({})
+  /** 显式要求清空的已存渠道密钥字段 */
+  const [clearedSecrets, setClearedSecrets] = useState<Set<ChannelSecretField>>(
+    new Set()
+  )
 
   const [error, setError] = useState<string | null>(null)
   const [loadVersion, setLoadVersion] = useState(0)
@@ -46,18 +65,22 @@ export function useConfigForm() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch("/api/config", { signal: controller.signal })
-      .then((response) => response.json())
+    fetchApi<Cfg>("/api/config", { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return
-        if (!result.ok) throw new Error(result.error ?? "配置加载失败")
-        setCfg(result.data as Cfg)
+        if (!result.ok) {
+          setError(result.error || "配置加载失败")
+          return
+        }
+        setCfg(result.data)
         setSavedSnapshot(JSON.stringify(result.data))
+        setRawDrafts({})
+        setClearedSecrets(new Set())
         setError(null)
       })
-      .catch((error: unknown) => {
+      .catch((err: unknown) => {
         if (!controller.signal.aborted) {
-          setError(error instanceof Error ? error.message : "配置加载失败")
+          setError(err instanceof Error ? err.message : "配置加载失败")
         }
       })
     return () => controller.abort()
@@ -68,11 +91,104 @@ export function useConfigForm() {
 
   function updateField(k: ScalarConfigKey, v: string) {
     if (!cfg) return
-    setCfg({ ...cfg, [k]: typeof cfg[k] === "number" ? Number(v) : v })
+    if (typeof cfg[k] === "number") {
+      setRawDrafts((prev) => ({ ...prev, [k]: v }))
+      const trimmed = v.trim()
+      if (trimmed !== "") {
+        const parsed = Number(trimmed)
+        if (Number.isFinite(parsed)) {
+          setCfg({ ...cfg, [k]: parsed })
+        }
+      }
+      return
+    }
+    setCfg({ ...cfg, [k]: v })
+  }
+
+  function unitValue(k: UnitMsKey, formatted: string): string {
+    return Object.prototype.hasOwnProperty.call(rawDrafts, k)
+      ? rawDrafts[k]
+      : formatted
+  }
+
+  function updateUnitMs(k: UnitMsKey, raw: string, unitMs: number) {
+    if (!cfg) return
+    setRawDrafts((prev) => ({ ...prev, [k]: raw }))
+    const trimmed = raw.trim()
+    if (trimmed !== "") {
+      const parsed = Number(trimmed)
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        setCfg({ ...cfg, [k]: Math.round(parsed * unitMs) })
+      }
+    }
+  }
+
+  function updateSecret(field: ChannelSecretField, value: string) {
+    if (!cfg) return
+    if (value.trim() !== "") {
+      setClearedSecrets((prev) => {
+        if (!prev.has(field)) return prev
+        const next = new Set(prev)
+        next.delete(field)
+        return next
+      })
+    }
+    setCfg({ ...cfg, [field]: value })
+  }
+
+  function clearSecret(field: ChannelSecretField) {
+    if (!cfg) return
+    setClearedSecrets((prev) => {
+      const next = new Set(prev)
+      next.add(field)
+      return next
+    })
+    setCfg({ ...cfg, [field]: "" })
+  }
+
+  function undoClearSecret(field: ChannelSecretField) {
+    if (!cfg || !savedSnapshot) return
+    const saved = JSON.parse(savedSnapshot) as Cfg
+    setClearedSecrets((prev) => {
+      if (!prev.has(field)) return prev
+      const next = new Set(prev)
+      next.delete(field)
+      return next
+    })
+    setCfg({ ...cfg, [field]: saved[field] })
+  }
+
+  function isSecretCleared(field: ChannelSecretField): boolean {
+    return clearedSecrets.has(field)
+  }
+
+  function hasSavedSecret(field: ChannelSecretField): boolean {
+    if (!savedSnapshot) return false
+    const saved = JSON.parse(savedSnapshot) as Cfg
+    const v = saved[field]
+    return typeof v === "string" && v.trim().length > 0
+  }
+
+  function resetDraft() {
+    if (!savedSnapshot) return
+    setCfg(JSON.parse(savedSnapshot) as Cfg)
+    setTgChatDraft("")
+    setQqbotChatDraft("")
+    setRawDrafts({})
+    setClearedSecrets(new Set())
+    toast.message("已还原未保存的更改")
   }
 
   async function save() {
     if (!cfg) return
+    // 校验数值草稿完整性（防止残缺输入如空串、单小数点、非数字静默按旧值落盘）
+    for (const [, raw] of Object.entries(rawDrafts)) {
+      const trimmed = raw.trim()
+      if (trimmed === "" || !Number.isFinite(Number(trimmed))) {
+        toast.error("存在未填写完整的数字配置项，请检查后再保存")
+        return
+      }
+    }
     // 管理面校验：已选通道则 chatId 必填
     if (cfg.adminSurface && !cfg.adminSurface.chatId.trim()) {
       toast.error("管理面已选通道但未填会话")
@@ -97,7 +213,7 @@ export function useConfigForm() {
       withTgChats(cfg.enabledChats, tgIds),
       qqbotIds
     )
-    const payload: Partial<Cfg> = {
+    const payload: Partial<Cfg> & { clearSecrets?: ChannelSecretField[] } = {
       ...cfg,
       enabledChats,
       // chatId 去空白，避免 isAdminSurface 精确匹配失败
@@ -114,14 +230,17 @@ export function useConfigForm() {
         delete payload[field]
       }
     }
+    if (clearedSecrets.size > 0) {
+      payload.clearSecrets = Array.from(clearedSecrets)
+    }
     try {
-      const r = await fetch("/api/config", {
+      const r = await fetchApi<Cfg>("/api/config", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
-      }).then((x) => x.json())
+      })
       if (r.ok) {
-        const data = r.data as Cfg
+        const data = r.data
         const saved = Array.isArray(data.enabledChats)
           ? data.enabledChats
           : enabledChats
@@ -130,7 +249,9 @@ export function useConfigForm() {
         setSavedSnapshot(JSON.stringify(data))
         setTgChatDraft("")
         setQqbotChatDraft("")
-        if (savedTg.length === 0 && !cfg.telegramBotToken) {
+        setRawDrafts({})
+        setClearedSecrets(new Set())
+        if (savedTg.length === 0 && !data.telegramBotToken) {
           toast.success("配置已保存并生效")
         } else if (savedTg.length === 0) {
           toast.success("配置已保存（TG 生效 Chat 仍为空，@bot 不会应答）")
@@ -205,7 +326,12 @@ export function useConfigForm() {
     })
   }
 
-  const fieldValue = (k: ScalarConfigKey) => (cfg ? String(cfg[k] ?? "") : "")
+  const fieldValue = (k: ScalarConfigKey) =>
+    Object.prototype.hasOwnProperty.call(rawDrafts, k)
+      ? rawDrafts[k]
+      : cfg
+        ? String(cfg[k] ?? "")
+        : ""
 
   function toggleGroup(id: number) {
     if (!cfg) return
@@ -299,10 +425,12 @@ export function useConfigForm() {
   )
   const qqbotConfigured =
     !!cfg &&
+    !clearedSecrets.has("qqbotAppSecret") &&
     ((cfg.qqbotAppSecret ?? "").includes("•") ||
       (!!(cfg.qqbotAppId ?? "").trim() && !!(cfg.qqbotAppSecret ?? "").trim()))
   const tgTokenConfigured =
     !!cfg &&
+    !clearedSecrets.has("telegramBotToken") &&
     ((cfg.telegramBotToken ?? "").includes("•") ||
       !!(cfg.telegramBotToken ?? "").trim())
   const tgBypassWarn = !!(
@@ -314,9 +442,37 @@ export function useConfigForm() {
     return null
   }
 
+  const hasRawDraftDiff = useMemo(() => {
+    if (!cfg) return false
+    for (const [k, raw] of Object.entries(rawDrafts)) {
+      const trimmed = raw.trim()
+      if (trimmed === "" || !Number.isFinite(Number(trimmed))) return true
+      if (k in cfg && String(cfg[k as keyof Cfg] ?? "") !== trimmed) {
+        // 对于单位换算键，cfg 里存毫秒，已写入 cfg 则由 savedSnapshot 捕获；未完成小数如 "1." 则标脏
+        if (trimmed.endsWith(".")) return true
+      }
+    }
+    return false
+  }, [cfg, rawDrafts])
+
   const dirty = Boolean(
-    cfg && savedSnapshot && JSON.stringify(cfg) !== savedSnapshot
+    cfg &&
+    savedSnapshot &&
+    (JSON.stringify(cfg) !== savedSnapshot ||
+      tgChatDraft.trim().length > 0 ||
+      qqbotChatDraft.trim().length > 0 ||
+      clearedSecrets.size > 0 ||
+      hasRawDraftDiff)
   )
+
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    window.addEventListener("beforeunload", onBeforeUnload)
+    return () => window.removeEventListener("beforeunload", onBeforeUnload)
+  }, [dirty])
 
   return {
     cfg,
@@ -324,6 +480,14 @@ export function useConfigForm() {
     setCfg,
     updateField,
     fieldValue,
+    unitValue,
+    updateUnitMs,
+    updateSecret,
+    clearSecret,
+    undoClearSecret,
+    isSecretCleared,
+    hasSavedSecret,
+    resetDraft,
     groups,
     groupsLoading,
     admins,

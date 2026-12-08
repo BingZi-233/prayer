@@ -1,12 +1,8 @@
-export interface Sess {
-  key: string
-  sessionId: string | null
-  active: boolean
-  humanMode?: boolean
-  humanSince?: number | null
-  lastQuestion: string | null
-  updatedAt: number
-}
+import type { ChannelId } from "@/lib/core/chat/types"
+import type { SessionDto } from "@/lib/core/contracts/admin"
+
+export type Sess = SessionDto
+
 export interface Msg {
   role: string
   text?: string
@@ -18,3 +14,4 @@ export interface Msg {
 }
 
 export type Filter = "all" | "active" | "human"
+export type ChannelFilter = "all" | ChannelId

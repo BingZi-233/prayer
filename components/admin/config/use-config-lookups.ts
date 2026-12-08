@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import type { AppConfig as Cfg } from "@/lib/core/config/schema"
+import { fetchApi } from "@/lib/core/http-client"
 import { qqChatIds } from "./form-values"
 
 interface AdminCandidate {
@@ -9,6 +10,13 @@ interface AdminCandidate {
   name: string
   role: "owner" | "admin"
   groupIds: number[]
+}
+
+interface ChatNameEntry {
+  channel?: string
+  chatId?: string
+  name?: string
+  chatName?: string
 }
 
 /** 配置页的群列表、管理员名单、会话显示名。主配置加载仍在 useConfigForm。 */
@@ -23,26 +31,34 @@ export function useConfigLookups(cfg: Cfg | null) {
   const [chatNames, setChatNames] = useState<Record<string, string>>({})
 
   useEffect(() => {
-    fetch("/api/onebot/groups")
-      .then((x) => x.json())
-      .then((r) => setGroups(r.ok ? r.data : null))
-      .catch(() => setGroups(null))
-      .finally(() => setGroupsLoading(false))
+    const controller = new AbortController()
+    fetchApi<{ groupId: number; groupName: string }[]>("/api/onebot/groups", {
+      signal: controller.signal,
+    })
+      .then((r) => {
+        if (controller.signal.aborted) return
+        setGroups(r.ok ? r.data : null)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setGroups(null)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setGroupsLoading(false)
+      })
+    return () => controller.abort()
   }, [])
 
   // 多通道会话显示名
   useEffect(() => {
-    fetch("/api/chats/names")
-      .then((x) => x.json())
+    const controller = new AbortController()
+    fetchApi<ChatNameEntry[]>("/api/chats/names", {
+      signal: controller.signal,
+    })
       .then((r) => {
+        if (controller.signal.aborted) return
         if (!r.ok || !Array.isArray(r.data)) return
         const map: Record<string, string> = {}
-        for (const row of r.data as {
-          channel?: string
-          chatId?: string
-          name?: string
-          chatName?: string
-        }[]) {
+        for (const row of r.data) {
           if (!row.channel || row.chatId == null) continue
           map[`${row.channel}:${row.chatId}`] = String(
             row.chatName ?? row.name ?? row.chatId
@@ -53,6 +69,7 @@ export function useConfigLookups(cfg: Cfg | null) {
       .catch(() => {
         /* 名称仅展示用，失败静默 */
       })
+    return () => controller.abort()
   }, [])
 
   // QQ 生效群变化后重拉跨群管理员名单(去重)。服务端 name-cache(含 role)命中时几乎瞬时。
@@ -74,22 +91,22 @@ export function useConfigLookups(cfg: Cfg | null) {
   }
   useEffect(() => {
     if (!enabledKey) return
-    let cancelled = false
-    fetch(`/api/onebot/admins?groups=${encodeURIComponent(enabledKey)}`)
-      .then((x) => x.json())
+    const controller = new AbortController()
+    fetchApi<AdminCandidate[]>(
+      `/api/onebot/admins?groups=${encodeURIComponent(enabledKey)}`,
+      { signal: controller.signal }
+    )
       .then((r) => {
-        if (cancelled) return
-        setAdmins(r.ok ? (r.data as AdminCandidate[]) : null)
+        if (controller.signal.aborted) return
+        setAdmins(r.ok ? r.data : null)
       })
       .catch(() => {
-        if (!cancelled) setAdmins(null)
+        if (!controller.signal.aborted) setAdmins(null)
       })
       .finally(() => {
-        if (!cancelled) setAdminsLoading(false)
+        if (!controller.signal.aborted) setAdminsLoading(false)
       })
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
     // 仅随 QQ 生效群集合变化刷新;cfg 本体其它字段不触发
   }, [enabledKey])
 

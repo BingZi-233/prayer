@@ -383,6 +383,7 @@ async function scanOnce(d: Resolved): Promise<void> {
         )
         continue
       }
+      const insertedFaqs: string[] = []
       for (const it of items) {
         if (!it.effective || !it.faq.trim()) continue
         const faq = it.faq.trim()
@@ -402,15 +403,37 @@ async function scanOnce(d: Resolved): Promise<void> {
           faqVec,
           { channel, chatId, question: it.question, answer: it.answer }
         )
-        if (d.notifyAdmin && d.adminSurface) {
+        insertedFaqs.push(faq)
+      }
+      if (insertedFaqs.length > 0 && d.notifyAdmin && d.adminSurface) {
+        const pendingTotal = d.repo.countReflectionsByStatus().pending
+        if (insertedFaqs.length === 1) {
+          const faq = insertedFaqs[0]!
           bus.emit("action.send", {
             channel: d.adminSurface.channel,
             chatId: d.adminSurface.chatId,
-            text: `已从 ${channel}:${chatId} 的人工回复沉淀 1 条知识,待审 1 条(当前积压 ${d.repo.countReflectionsByStatus().pending} 条):${faq.slice(0, 40)}${faq.length > 40 ? "…" : ""}`,
+            text: `已从 ${channel}:${chatId} 的人工回复沉淀 1 条知识,待审 1 条(当前积压 ${pendingTotal} 条):${faq.slice(0, 40)}${faq.length > 40 ? "…" : ""}`,
+          })
+        } else {
+          const preview = insertedFaqs
+            .slice(0, 3)
+            .map((f) => `${f.slice(0, 28)}${f.length > 28 ? "…" : ""}`)
+            .join("；")
+          bus.emit("action.send", {
+            channel: d.adminSurface.channel,
+            chatId: d.adminSurface.chatId,
+            text: `已从 ${channel}:${chatId} 的人工回复沉淀 ${insertedFaqs.length} 条知识,待审 ${insertedFaqs.length} 条(当前积压 ${pendingTotal} 条):${preview}`,
           })
         }
       }
-      d.repo.setGroupReflectCursor(channel, chatId, until) // 成功才推进游标
+      // 当单批触达 windowMax 上限且最后一条消息仍早于 until 时，仅推进到本批最大 createdAt，
+      // 防止活跃群高流量窗口截断后跳过第 windowMax+1 条之后的人工解答记录。
+      const lastMsgTs = window[window.length - 1]!.createdAt
+      const nextCursor =
+        window.length >= d.windowMax && lastMsgTs > cursor && lastMsgTs < until
+          ? lastMsgTs
+          : until
+      d.repo.setGroupReflectCursor(channel, chatId, nextCursor) // 成功才推进游标
     } catch (err) {
       // MiniMax 敏感审核:清洗后仍可能漏网。跳过本窗推进游标,避免反复重撞。
       // 不发 error.occurred → 避免 error-handler 向整群广播「系统繁忙」。

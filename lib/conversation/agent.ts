@@ -152,6 +152,14 @@ export class Agent {
       // queryFn 同步抛错(SDK options 校验 / spawn 立即失败)也纳入 try:
       // 否则 run 整体 reject 不走降级,用户对该消息收到纯沉默。
       const abortController = new AbortController()
+      const onExternalAbort = () => abortController.abort()
+      if (media?.signal) {
+        if (media.signal.aborted) abortController.abort()
+        else
+          media.signal.addEventListener("abort", onExternalAbort, {
+            once: true,
+          })
+      }
       const iter = this.queryFn({
         prompt: buildPrompt(text, media, kbBlock),
         options: agentQueryOptions({

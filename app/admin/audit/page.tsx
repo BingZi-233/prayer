@@ -47,36 +47,23 @@ type AuditData = {
   unfinishedCount: number
 }
 
-const outcome = {
-  started: {
-    label: "未结束",
-    className:
-      "border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-300",
-  },
-  accepted: {
-    label: "已完成",
-    className:
-      "border-emerald-500/20 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300",
-  },
-  rejected: { label: "已拒绝", className: "" },
-  failed: { label: "失败", className: "" },
-  partial: {
-    label: "部分完成",
-    className:
-      "border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-300",
-  },
-} as const
+const outcome: Record<
+  AuditResult,
+  {
+    label: string
+    variant: "default" | "secondary" | "destructive" | "outline"
+  }
+> = {
+  started: { label: "未结束", variant: "outline" },
+  accepted: { label: "已完成", variant: "secondary" },
+  rejected: { label: "已拒绝", variant: "outline" },
+  failed: { label: "失败", variant: "destructive" },
+  partial: { label: "部分完成", variant: "outline" },
+}
 
 function OutcomeBadge({ result }: { result: AuditResult }) {
   const item = outcome[result]
-  return (
-    <Badge
-      variant={result === "failed" ? "destructive" : "outline"}
-      className={item.className}
-    >
-      {item.label}
-    </Badge>
-  )
+  return <Badge variant={item.variant}>{item.label}</Badge>
 }
 
 function actorLabel(actorType: AuditEvent["actorType"]): string {

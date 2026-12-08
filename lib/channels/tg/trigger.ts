@@ -37,7 +37,28 @@ function messageTextAndEntities(message: MentionableMessage): {
   return { text: "", entities: [] }
 }
 
-/** 判断消息是否 @ 了本 bot（mention / text_mention） */
+/**
+ * 解析 bot_command 实体(如 `/help@PrayerBot` 或 `/reset@PrayerBot`)中的 @后缀范围。
+ * 仅当后缀明确指向本 bot 时返回该 `@botUsername` 子串的 UTF-16 偏移与长度。
+ */
+function matchBotCommandSuffix(
+  text: string,
+  entity: MessageEntity,
+  botUserNorm: string
+): { offset: number; length: number } | null {
+  if (entity.type !== "bot_command" || !botUserNorm) return null
+  const slice = utf16Slice(text, entity.offset, entity.length)
+  const atIdx = slice.indexOf("@")
+  if (atIdx < 0) return null
+  const target = normalizeUsername(slice.slice(atIdx + 1))
+  if (target !== botUserNorm) return null
+  return {
+    offset: entity.offset + atIdx,
+    length: slice.length - atIdx,
+  }
+}
+
+/** 判断消息是否 @ 了本 bot（mention / text_mention / 带 @botUsername 的 bot_command） */
 export function isBotMentioned(
   message: MentionableMessage,
   botUsername: string,
@@ -57,12 +78,15 @@ export function isBotMentioned(
         return true
       }
     }
+    if (matchBotCommandSuffix(text, entity, botUserNorm)) {
+      return true
+    }
   }
   return false
 }
 
 /**
- * 从文本中剥离对本 bot 的 mention / text_mention。
+ * 从文本中剥离对本 bot 的 mention / text_mention，以及 `/cmd@botUsername` 的 `@botUsername` 后缀。
  * 使用 Telegram entity 的 UTF-16 offset/length，自后向前删除以免偏移错位。
  */
 export function stripBotMention(
@@ -87,6 +111,11 @@ export function stripBotMention(
       if (normalizeUsername(mentionText) === botUserNorm) {
         toStrip.push({ offset: entity.offset, length: entity.length })
       }
+      continue
+    }
+    const cmdSuffix = matchBotCommandSuffix(text, entity, botUserNorm)
+    if (cmdSuffix) {
+      toStrip.push(cmdSuffix)
     }
   }
 

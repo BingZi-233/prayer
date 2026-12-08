@@ -18,11 +18,14 @@ import { PageShell } from "@/components/admin/page-shell"
 import { PageHeader } from "@/components/admin/page-header"
 import { EntryList } from "@/components/admin/reflection/entry-list"
 import { useReflectionActions } from "@/components/admin/reflection/use-reflection-actions"
+import { ChannelBadge } from "@/components/admin/sessions/channel-badge"
 import { MetricRows } from "@/components/admin/stat"
 import { SectionCard } from "@/components/admin/section-card"
 import { DataState } from "@/components/admin/data-state"
+import { Notice } from "@/components/admin/notice"
 import type { EntryStatus } from "@/components/admin/reflection/types"
 import { useGroupNames } from "@/lib/core/chat/group-name"
+import type { ChannelId } from "@/lib/core/chat/types"
 import { formatDuration } from "@/lib/core/format-duration"
 
 const STATUS_FILTERS: { label: string; value: EntryStatus | null }[] = [
@@ -59,7 +62,7 @@ export default function ReflectionPage() {
     autoPromote,
     act,
   } = useReflectionActions()
-  const { name } = useGroupNames()
+  const { name, chatName } = useGroupNames()
   const currentPage = d?.pagination.page ?? page
 
   return (
@@ -129,13 +132,21 @@ export default function ReflectionPage() {
         ]}
       />
 
+      {d && error && (
+        <Notice
+          variant="warning"
+          title="刷新反思数据失败"
+          description={`${error}（当前展示最近一次成功数据）`}
+        />
+      )}
+
       <SectionCard
         title="每群反思进度"
-        description="各生效群的扫描与入库进度。"
+        description="各生效会话的扫描与入库进度。"
       >
         <DataState
-          loading={loading}
-          error={error}
+          loading={loading && !d}
+          error={d ? null : error}
           empty={!d || d.groups.length === 0}
           onRetry={refresh}
           emptyIcon={Brain}
@@ -143,10 +154,10 @@ export default function ReflectionPage() {
           emptyDescription="生效群出现人工答复后，进度会显示在这里。"
           skeleton={<Skeleton className="h-40 w-full" />}
         >
-          <TableShell minWidth="min-w-[560px]">
+          <TableShell minWidth="min-w-[580px]">
             <TableHeader>
               <TableRow>
-                <TableHead>群</TableHead>
+                <TableHead>会话</TableHead>
                 <TableHead>上次扫描</TableHead>
                 <TableHead className="text-right">滞后</TableHead>
                 <TableHead className="text-right">缓冲消息</TableHead>
@@ -154,29 +165,41 @@ export default function ReflectionPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {d?.groups.map((g) => (
-                <TableRow key={g.groupId}>
-                  <TableCell className="font-medium">
-                    {name(g.groupId)}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <RelativeTime ts={g.cursor} />
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {g.lagMs == null
-                      ? "未反思"
-                      : g.lagMs > 0
-                        ? formatDuration(g.lagMs)
-                        : "0"}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {g.bufferCount}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {g.sedimentedCount}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {d?.groups.map((g, idx) => {
+                const channel = (g.channel ?? "qq") as ChannelId
+                const chatId = g.chatId ?? String(g.groupId)
+                const rowKey = `${channel}:${chatId}:${idx}`
+                return (
+                  <TableRow key={rowKey}>
+                    <TableCell className="font-medium">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ChannelBadge channel={channel} />
+                        <span>{chatName(channel, chatId)}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {g.cursor === 0 ? (
+                        "未扫描"
+                      ) : (
+                        <RelativeTime ts={g.cursor} />
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {g.lagMs == null
+                        ? "未反思"
+                        : g.lagMs > 0
+                          ? formatDuration(g.lagMs)
+                          : "0"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {g.bufferCount}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {g.sedimentedCount}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </TableShell>
         </DataState>
@@ -202,8 +225,8 @@ export default function ReflectionPage() {
         }
       >
         <DataState
-          loading={loading}
-          error={error}
+          loading={loading && !d}
+          error={d ? null : error}
           empty={!d || d.entries.length === 0}
           onRetry={refresh}
           emptyIcon={Brain}
@@ -264,6 +287,7 @@ export default function ReflectionPage() {
                 onSelect={selectEntry}
                 onAct={act}
                 groupName={name}
+                chatName={chatName}
               />
               {d.pagination.totalPages > 1 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">

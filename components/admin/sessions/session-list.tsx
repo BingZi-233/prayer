@@ -18,18 +18,24 @@ import {
 import { SectionCard } from "@/components/admin/section-card"
 import { VirtualList } from "@/components/admin/virtual-list"
 import { DataState } from "@/components/admin/data-state"
+import { Notice } from "@/components/admin/notice"
 import { RelativeTime } from "@/components/relative-time"
 import { cn } from "@/lib/core/utils"
 import { ChannelBadge } from "./channel-badge"
 import { hangLabel } from "./utils"
-import type { Sess, Filter } from "./types"
+import type { ChannelFilter, Filter, Sess } from "./types"
 
 interface SessionListProps {
   shown: Sess[]
   list: Sess[]
   stats: { total: number; active: number; human: number }
   loading: boolean
+  error?: string | null
+  hasData?: boolean
+  onRetry?: () => void
   filter: Filter
+  channelFilter: ChannelFilter
+  setChannelFilter: (c: ChannelFilter) => void
   query: string
   setQuery: (q: string) => void
   setFilterAndUrl: (f: Filter) => void
@@ -39,12 +45,24 @@ interface SessionListProps {
   onResetOne: (key: string) => void
 }
 
+const CHANNEL_FILTERS: { id: ChannelFilter; label: string }[] = [
+  { id: "all", label: "全部渠道" },
+  { id: "qq", label: "QQ" },
+  { id: "qqbot", label: "QQ官方" },
+  { id: "tg", label: "TG" },
+]
+
 export function SessionList({
   shown,
   list,
   stats,
   loading,
+  error,
+  hasData,
+  onRetry,
   filter,
+  channelFilter,
+  setChannelFilter,
   query,
   setQuery,
   setFilterAndUrl,
@@ -82,6 +100,20 @@ export function SessionList({
         ))}
       </div>
 
+      <div className="flex flex-wrap gap-1">
+        {CHANNEL_FILTERS.map((c) => (
+          <Button
+            key={c.id}
+            size="sm"
+            variant={channelFilter === c.id ? "secondary" : "ghost"}
+            className="h-6 px-2 text-[11px]"
+            onClick={() => setChannelFilter(c.id)}
+          >
+            {c.label}
+          </Button>
+        ))}
+      </div>
+
       <InputGroup className="bg-background">
         <InputGroupAddon>
           <Search />
@@ -105,15 +137,25 @@ export function SessionList({
         )}
       </InputGroup>
 
+      {hasData && error && (
+        <Notice
+          variant="warning"
+          title="刷新会话列表失败"
+          description={`${error}（当前展示最近一次成功数据）`}
+        />
+      )}
+
       <DataState
         loading={loading}
+        error={hasData ? null : error}
+        onRetry={onRetry}
         empty={shown.length === 0}
         emptyIcon={MessagesSquare}
-        emptyTitle={list.length === 0 ? "暂无会话" : "无匹配会话"}
+        emptyTitle={stats.total === 0 ? "暂无会话" : "无匹配会话"}
         emptyDescription={
-          list.length === 0
+          stats.total === 0
             ? "生效群产生对话后会在此出现。"
-            : filter !== "all"
+            : filter !== "all" || channelFilter !== "all"
               ? "换个筛选或清空搜索。"
               : "调整搜索条件。"
         }
@@ -139,7 +181,7 @@ export function SessionList({
                 <button
                   type="button"
                   onClick={() => onOpen(sess)}
-                  className="flex flex-col gap-0.5 text-left"
+                  className="flex flex-col gap-0.5 pr-5 text-left"
                 >
                   <span className="flex items-center gap-1.5">
                     <Circle
@@ -160,7 +202,7 @@ export function SessionList({
                         className="h-4 shrink-0 gap-0.5 px-1 text-[10px]"
                       >
                         <UserRound className="size-2.5" />
-                        人工
+                        {sess.mode === "handoff_active" ? "接待中" : "人工"}
                       </Badge>
                     )}
                   </span>
@@ -182,7 +224,8 @@ export function SessionList({
                   type="button"
                   onClick={() => onResetOne(sess.key)}
                   title="重开该会话"
-                  className="absolute top-1.5 right-1.5 rounded p-0.5 text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:text-destructive"
+                  aria-label={`重开会话 ${keyLabel(sess.key)}`}
+                  className="absolute top-1.5 right-1.5 rounded p-0.5 text-muted-foreground opacity-0 transition group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
                 >
                   <RotateCcw className="size-3.5" />
                 </button>

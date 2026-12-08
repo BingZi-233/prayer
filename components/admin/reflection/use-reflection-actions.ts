@@ -49,12 +49,14 @@ export function useReflectionActions() {
     lifecycle.current = controller
     return () => controller.abort()
   }, [])
-  // 已入库数取服务端按状态计数,不依赖(可能被筛选/截断的)当前列表
+  // 已入库数取服务端按状态计数,不依赖(可能被筛选/截断的)当前列表。
+  // 手动「立即升格评审」只要求候选数达标，不受定时自动升格开关(promoteMs === 0)限制。
   const approvedCount = d?.counts.approved ?? 0
   const pendingCount = d?.counts.pending ?? 0
-  const willPromote = d
-    ? approvedCount >= d.config.promoteMinEntries && d.config.promoteMs > 0
-    : false
+  const willPromote = d ? approvedCount >= d.config.promoteMinEntries : false
+  if (d && d.pagination.totalPages > 0 && page > d.pagination.totalPages) {
+    setPage(d.pagination.totalPages)
+  }
   const selectableIds = (d?.entries ?? [])
     .filter((e) => (e.status ?? "approved") === "pending")
     .map((e) => e.id)

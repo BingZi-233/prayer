@@ -34,6 +34,8 @@ interface TranscriptViewProps {
   activeSess: Sess | null
   keyLabel: (key: string) => string
   loading: boolean
+  error?: string | null
+  onRetry?: () => void
   msgs: Msg[]
   visibleMsgs: Msg[]
   toolCount: number
@@ -41,6 +43,9 @@ interface TranscriptViewProps {
   setShowTools: Dispatch<SetStateAction<boolean>>
   lastBotText: string | null
   resuming: boolean
+  startingHandoff?: boolean
+  resettingOne?: boolean
+  onStartHandoff?: (key: string) => void
   onResumeHandoff: (key: string) => void
   onCopyText: (text: string) => void
   onResetOne: (key: string) => void
@@ -51,6 +56,8 @@ export function TranscriptView({
   activeSess,
   keyLabel,
   loading,
+  error,
+  onRetry,
   msgs,
   visibleMsgs,
   toolCount,
@@ -58,6 +65,9 @@ export function TranscriptView({
   setShowTools,
   lastBotText,
   resuming,
+  startingHandoff = false,
+  resettingOne = false,
+  onStartHandoff,
   onResumeHandoff,
   onCopyText,
   onResetOne,
@@ -77,7 +87,9 @@ export function TranscriptView({
             {activeSess.humanMode && (
               <Badge variant="destructive" className="shrink-0 gap-1">
                 <UserRound className="size-3" />
-                人工接待
+                {activeSess.mode === "handoff_active"
+                  ? "真人接待中"
+                  : "人工接待"}
               </Badge>
             )}
             {activeSess.active ? (
@@ -106,7 +118,7 @@ export function TranscriptView({
       action={
         activeSess ? (
           <div className="flex flex-wrap items-center gap-1">
-            {activeSess.humanMode && (
+            {activeSess.humanMode ? (
               <Button
                 size="sm"
                 variant="default"
@@ -121,6 +133,24 @@ export function TranscriptView({
                 )}
                 恢复自动答
               </Button>
+            ) : (
+              onStartHandoff && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 text-xs"
+                  disabled={startingHandoff}
+                  onClick={() => void onStartHandoff(activeSess.key)}
+                  title="暂停该会话的 AI 自动答复并转入人工队列"
+                >
+                  {startingHandoff ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : (
+                    <UserRound data-icon="inline-start" />
+                  )}
+                  转人工接管
+                </Button>
+              )
             )}
             <Button
               size="sm"
@@ -151,9 +181,14 @@ export function TranscriptView({
               size="sm"
               variant="ghost"
               className="h-7 text-xs"
+              disabled={resettingOne}
               onClick={() => onResetOne(activeSess.key)}
             >
-              <RotateCcw data-icon="inline-start" />
+              {resettingOne ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RotateCcw data-icon="inline-start" />
+              )}
               重开
             </Button>
           </div>
@@ -169,6 +204,8 @@ export function TranscriptView({
       ) : (
         <DataState
           loading={loading}
+          error={error}
+          onRetry={onRetry}
           empty={visibleMsgs.length === 0 && !loading}
           emptyIcon={MessagesSquare}
           emptyTitle={
@@ -268,8 +305,9 @@ export function TranscriptView({
                               <button
                                 type="button"
                                 title="复制"
+                                aria-label="复制该条消息"
                                 className={cn(
-                                  "absolute -top-1 rounded bg-background/90 p-1 text-muted-foreground opacity-0 shadow transition group-hover/bubble:opacity-100 hover:text-foreground",
+                                  "absolute -top-1 rounded bg-background/90 p-1 text-muted-foreground opacity-0 shadow transition group-hover/bubble:opacity-100 hover:text-foreground focus-visible:opacity-100",
                                   customer ? "-right-1" : "-left-1"
                                 )}
                                 onClick={() => void onCopyText(m.text!)}

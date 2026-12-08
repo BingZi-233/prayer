@@ -3,6 +3,9 @@ import type { OutboundStore, OutboxRecord } from "../../chat/outbox.ts"
 import { redactDiagnostic } from "../../log-context.ts"
 import type { SqliteContext } from "../context.ts"
 
+/** 单条出站消息最大重试次数：超过后自动转入死信(dead_at IS NOT NULL)，停止无限重试刷屏。 */
+export const OUTBOX_MAX_ATTEMPTS = 8
+
 type OutboxDbRow = {
   id: number
   delivery_key: string
@@ -13,6 +16,7 @@ type OutboxDbRow = {
   lease_until: number | null
   claim_token: string | null
   last_error: string | null
+  dead_at?: number | null
 }
 
 export class OutboxRepository implements OutboundStore {
@@ -30,6 +34,7 @@ export class OutboxRepository implements OutboundStore {
       claimToken: r.claim_token,
       lastError:
         r.last_error == null ? r.last_error : redactDiagnostic(r.last_error),
+      deadAt: r.dead_at ?? null,
     }
   }
   enqueueAndClaim(action: ActionSend, now: number): OutboxRecord | null {
@@ -50,7 +55,11 @@ export class OutboxRepository implements OutboundStore {
       const token = `${now}:${Math.random()}`
       const info = this.sql
         .prepare(
-          `UPDATE outbox_messages SET status='sending', attempts=attempts+1, lease_until=?, claim_token=? WHERE delivery_key=? AND (status='pending' OR (status='failed' AND next_attempt_at<=?) OR (status='sending' AND (lease_until IS NULL OR lease_until<=?)))`
+          `UPDATE outbox_messages
+              SET status='sending', attempts=attempts+1, lease_until=?, claim_token=?
+            WHERE delivery_key=?
+              AND dead_at IS NULL
+              AND (status='pending' OR (status='failed' AND next_attempt_at<=?) OR (status='sending' AND (lease_until IS NULL OR lease_until<=?)))`
         )
         .run(now + 30000, token, key, now, now)
       if (!info.changes) return null
@@ -67,7 +76,10 @@ export class OutboxRepository implements OutboundStore {
     return this.sql.transaction(() => {
       const rows = this.sql
         .prepare(
-          `SELECT id FROM outbox_messages WHERE (status='pending' OR (status='failed' AND next_attempt_at<=?) OR (status='sending' AND (lease_until IS NULL OR lease_until<=?))) ORDER BY id LIMIT ?`
+          `SELECT id FROM outbox_messages
+            WHERE dead_at IS NULL
+              AND (status='pending' OR (status='failed' AND next_attempt_at<=?) OR (status='sending' AND (lease_until IS NULL OR lease_until<=?)))
+            ORDER BY id LIMIT ?`
         )
         .all(now, now, limit) as { id: number }[]
       const out: OutboxRecord[] = []
@@ -75,7 +87,11 @@ export class OutboxRepository implements OutboundStore {
         const token = `${now}:${Math.random()}`
         const u = this.sql
           .prepare(
-            `UPDATE outbox_messages SET status='sending', attempts=attempts+1, lease_until=?, claim_token=? WHERE id=? AND (status='pending' OR (status='failed' AND next_attempt_at<=?) OR (status='sending' AND (lease_until IS NULL OR lease_until<=?)))`
+            `UPDATE outbox_messages
+                SET status='sending', attempts=attempts+1, lease_until=?, claim_token=?
+              WHERE id=?
+                AND dead_at IS NULL
+                AND (status='pending' OR (status='failed' AND next_attempt_at<=?) OR (status='sending' AND (lease_until IS NULL OR lease_until<=?)))`
           )
           .run(now + 30000, token, r.id, now, now)
         if (u.changes) {
@@ -92,7 +108,7 @@ export class OutboxRepository implements OutboundStore {
     return (
       this.sql
         .prepare(
-          `UPDATE outbox_messages SET status='sent', sent_at=?, lease_until=NULL, claim_token=NULL WHERE id=? AND status='sending' AND claim_token=?`
+          `UPDATE outbox_messages SET status='sent', sent_at=?, dead_at=NULL, lease_until=NULL, claim_token=NULL WHERE id=? AND status='sending' AND claim_token=?`
         )
         .run(now, id, claimToken).changes > 0
     )
@@ -101,14 +117,32 @@ export class OutboxRepository implements OutboundStore {
     id: number,
     error: string,
     nextAttemptAt: number,
-    claimToken: string
+    claimToken: string,
+    opts?: { deadAt?: number }
   ): boolean {
+    const deadAt = opts?.deadAt ?? null
     return (
       this.sql
         .prepare(
-          `UPDATE outbox_messages SET status='failed', last_error=?, next_attempt_at=?, lease_until=NULL, claim_token=NULL WHERE id=? AND status='sending' AND claim_token=?`
+          `UPDATE outbox_messages
+              SET status='failed',
+                  last_error=?,
+                  next_attempt_at=?,
+                  dead_at=CASE WHEN ? IS NOT NULL THEN ? WHEN attempts >= ? THEN ? ELSE dead_at END,
+                  lease_until=NULL,
+                  claim_token=NULL
+            WHERE id=? AND status='sending' AND claim_token=?`
         )
-        .run(redactDiagnostic(error), nextAttemptAt, id, claimToken).changes > 0
+        .run(
+          redactDiagnostic(error),
+          nextAttemptAt,
+          deadAt,
+          deadAt,
+          OUTBOX_MAX_ATTEMPTS,
+          nextAttemptAt,
+          id,
+          claimToken
+        ).changes > 0
     )
   }
   sentChunkCount(resolutionKey: string): number {
@@ -117,6 +151,25 @@ export class OutboxRepository implements OutboundStore {
         `SELECT COUNT(*) n FROM outbox_messages WHERE resolution_key=? AND status='sent'`
       )
       .get(resolutionKey)!.n
+  }
+
+  deadCount(): number {
+    return this.sql
+      .prepare<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM outbox_messages WHERE status = 'failed' AND dead_at IS NOT NULL"
+      )
+      .get()!.n
+  }
+
+  pruneOutboxMessages(sentCutoffMs: number, deadCutoffMs: number): number {
+    const info = this.sql
+      .prepare(
+        `DELETE FROM outbox_messages
+          WHERE (status = 'sent' AND sent_at IS NOT NULL AND sent_at < ?)
+             OR (status = 'failed' AND dead_at IS NOT NULL AND dead_at < ?)`
+      )
+      .run(sentCutoffMs, deadCutoffMs)
+    return info.changes
   }
 
   /** 当前投递队列分布，供健康/运营看板发现积压与失败。 */

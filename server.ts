@@ -24,7 +24,14 @@ const handle = app.getRequestHandler()
 await app.prepare()
 const nextUpgrade = app.getUpgradeHandler()
 
+/** custom server 覆写的内部可信客户端地址头(外部传入同名头会被无条件剥除) */
+const INTERNAL_SOCKET_IP_HEADER = "x-prayer-socket-ip"
+
 const server = createServer((req, res) => {
+  delete req.headers[INTERNAL_SOCKET_IP_HEADER]
+  if (req.socket?.remoteAddress) {
+    req.headers[INTERNAL_SOCKET_IP_HEADER] = req.socket.remoteAddress
+  }
   void handle(req, res)
 })
 

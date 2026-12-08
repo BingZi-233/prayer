@@ -8,11 +8,12 @@ import {
   isChatEnabled,
   type ChatRef,
 } from "../core/chat/enabled-chats"
+import { matchUserCommand } from "./judges/command-matcher"
 import {
-  RESET_KEYWORDS,
-  HANDOFF_KEYWORDS,
-  HELP_KEYWORDS,
-} from "./command-keywords"
+  isAtTrigger,
+  isMessageTriggered,
+  isSelfMessage,
+} from "./judges/trigger-judge"
 import {
   THREAD_USER_LINES,
   THREAD_OTHER_LINES,
@@ -21,6 +22,8 @@ import {
   formatThreadContext,
   type ThreadTurn,
 } from "./prior-context"
+
+export { isAtTrigger }
 
 export interface GatewayDeps {
   repo: Repo
@@ -42,24 +45,11 @@ export interface GatewayDeps {
 
 function helpText(supportUrl?: string): string {
   const link = supportUrl ? `\n官网：${supportUrl}` : ""
-  return `用法：@我提问；重置：@我 后发「重置」；人工：@我 后发「人工」（单独发「人工」无效）。${link}`
+  return `用法：@我（或直接回复我的消息）提问；重置：@我 后发「重置」；人工：@我 后发「人工」；退出人工：@我 后发「恢复自动」。${link}`
 }
 
 function adminHelpText(): string {
   return "本群仅处理管理命令:`!reset <sessionKey>` 重置该会话上下文;`!resume <sessionKey>` 恢复自动答。客服问答请在生效会话内进行。"
-}
-
-/** atList 是否命中 bot 或任一额外监听 QQ(字符串 id) */
-export function isAtTrigger(
-  atList: string[],
-  botQQ: string,
-  extraAtQQs: string[] = []
-): boolean {
-  if (atList.includes(botQQ)) return true
-  for (const qq of extraAtQQs) {
-    if (Number(qq) > 0 && atList.includes(qq)) return true
-  }
-  return false
 }
 
 function sendText(
@@ -82,41 +72,51 @@ export function registerGateway(deps: GatewayDeps): () => void {
 
   const onReceived = (msg: IncomingMessage) => {
     const { channel, chatId, userId, messageId } = msg
+    if (isSelfMessage(msg, botQQStr)) return
+
     const onAdmin = isAdminSurface(adminSurface, channel, chatId)
 
     // 管理面只负责管理:仅吃 !reset / !resume,绝不进客服流程
     // （不建 session、不答话、不转人工、不吃「重置/人工/帮助」关键词）
     if (onAdmin && adminSurface) {
-      const mReset = msg.rawText.match(/^!reset\s+(\S+)/)
+      const trimmed = (msg.rawText ?? "").trim()
+      if (!trimmed.startsWith("!")) return
+      // 先做消息去重，防止通道重连重放管理命令导致重复重置/恢复
+      if (repo.seenMessage(makeDedupeKey(channel, chatId, messageId))) return
+
+      const mReset = trimmed.match(/^!reset\s+(\S+)/)
       if (mReset) {
-        repo.clearResumeId(mReset[1])
+        const targetKey = mReset[1]!
+        if (!repo.getSessionState(targetKey)) {
+          sendText(
+            adminSurface.channel,
+            adminSurface.chatId,
+            `未找到会话 ${targetKey}，无需重置。`
+          )
+          return
+        }
+        repo.clearResumeId(targetKey)
         sendText(
           adminSurface.channel,
           adminSurface.chatId,
-          `已重置会话 ${mReset[1]} 的对话上下文。`
+          `已重置会话 ${targetKey} 的对话上下文。`
         )
         return
       }
-      const mResume = msg.rawText.match(/^!resume\s+(\S+)/)
+      const mResume = trimmed.match(/^!resume\s+(\S+)/)
       if (mResume) {
-        bus.emit("handoff.resumed", { sessionKey: mResume[1], by: "admin" })
+        bus.emit("handoff.resumed", { sessionKey: mResume[1]!, by: "admin" })
         return
       }
-      // 未识别的 ! 命令 → 回管理用法(去重,避免重连重放刷屏);其余消息静默
-      if (
-        msg.rawText.trim().startsWith("!") &&
-        !repo.seenMessage(makeDedupeKey(channel, chatId, messageId))
-      ) {
-        sendText(channel, chatId, adminHelpText(), messageId)
-      }
+      // 未识别的 ! 命令 → 回管理用法
+      sendText(channel, chatId, adminHelpText(), messageId)
       return
     }
 
     // 生效会话门:非白名单 → 完全忽略
     if (!isChatEnabled(enabledCfg, channel, chatId)) return
 
-    const triggered =
-      msg.botMentioned ?? isAtTrigger(msg.atList, botQQStr, extraAtQQs)
+    const triggered = isMessageTriggered(msg, botQQStr, extraAtQQs)
     if (!triggered) return
     if (repo.seenMessage(makeDedupeKey(channel, chatId, messageId))) return
     const sessionKey = makeSessionKey(channel, chatId, userId)
@@ -124,24 +124,28 @@ export function registerGateway(deps: GatewayDeps): () => void {
     const body = (msg.rawText ?? "").trim()
     const hasBody = body.length > 0
     const hasImages = !!msg.images?.length
+    const cmd = matchUserCommand(body)
 
-    // human-mode:已转人工 → 丢弃(不抢答)
+    // human-mode:已转人工 → 暂停自动抢答，但支持用户自助重置或自助退出人工模式
     if (repo.isHumanMode(sessionKey)) {
-      // 允许用户在人工模式发「重置」清上下文,但不自动答
-      if (RESET_KEYWORDS.test(body)) {
+      if (cmd === "resume_auto") {
+        bus.emit("handoff.resumed", { sessionKey, by: "admin" })
+        return
+      }
+      if (cmd === "reset") {
         repo.clearResumeId(sessionKey)
         sendText(
           channel,
           chatId,
-          "已重置对话上下文。当前仍在人工接待中;管理恢复后我会再自动答。",
+          "已重置对话上下文。当前仍在人工接待中；如需切回自动客服，请 @我 发送「恢复自动」。",
           messageId
         )
       }
       return
     }
 
-    // 用户自助重置:清 resumeId,不转 Agent
-    if (RESET_KEYWORDS.test(body)) {
+    // 用户自助重置:清 resumeId(并递增 epoch 阻断在途回复),不转 Agent
+    if (cmd === "reset") {
       repo.clearResumeId(sessionKey)
       sendText(channel, chatId, "对话已重置。", messageId)
       bus.emit("resolution.recorded", {
@@ -154,14 +158,25 @@ export function registerGateway(deps: GatewayDeps): () => void {
       return
     }
 
+    // 非人工模式下用户发「恢复自动」:友好提示当前已在自动客服模式
+    if (cmd === "resume_auto") {
+      sendText(
+        channel,
+        chatId,
+        "当前已是自动客服模式，请直接描述您的问题。",
+        messageId
+      )
+      return
+    }
+
     // 用法说明
-    if (HELP_KEYWORDS.test(body)) {
+    if (cmd === "help") {
       sendText(channel, chatId, helpText(supportUrl), messageId)
       return
     }
 
     // 转人工：有管理面 → handoff 事件（通知走 adminSurface）；无管理面 → 引导官网
-    if (HANDOFF_KEYWORDS.test(body)) {
+    if (cmd === "handoff") {
       if (!adminSurface) {
         const link = supportUrl ? ` 也可访问 ${supportUrl} 联系支持。` : ""
         sendText(

@@ -8,16 +8,20 @@ import { statusLabel } from "./helpers"
 export function OverviewStats({
   s,
   ov,
+  statusLoading = false,
+  overviewLoading = false,
 }: {
   s: Status | null
   ov: Overview | null
+  statusLoading?: boolean
+  overviewLoading?: boolean
 }) {
   const m = ov?.metrics
   return (
     <StatGrid>
       <StatCard
         label="运行状态"
-        loading={!s}
+        loading={!s && statusLoading}
         value={s ? statusLabel(s.state) : "—"}
         hint={
           s?.bootedAt ? (
@@ -33,19 +37,19 @@ export function OverviewStats({
       />
       <StatCard
         label="活动会话"
-        loading={!s}
+        loading={!s && statusLoading}
         value={s?.sessionCount ?? "—"}
         hint={`其中人工接待 ${s?.handoffQueue ?? ov?.humanSessions ?? 0} 个。`}
       />
       <StatCard
         label="生效会话"
-        loading={!ov}
+        loading={!ov && overviewLoading}
         value={ov?.enabledChats ?? "—"}
         hint="启用机器人应答的会话数量。"
       />
       <StatCard
         label="自动解决率"
-        loading={!ov}
+        loading={!ov && overviewLoading}
         value={m?.autoResolutionRate != null ? pct(m.autoResolutionRate) : "—"}
         hint="自动答 ÷ (自动答 + 主动补位 + 转人工 + 用户可见错误；后台错误单列)。"
       />

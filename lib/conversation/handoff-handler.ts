@@ -2,8 +2,8 @@ import { bus, emitErrorSafely } from "../core/bus"
 import type { Repo } from "../core/db/repo"
 import type { HandoffRequested, HandoffResumed } from "../core/chat/events"
 import type { ChannelId } from "../core/chat/types"
-import { legacySessionKeyToCanonical, parseSessionKey } from "../core/chat/ids"
 import type { ChatRef } from "../core/chat/enabled-chats"
+import { HandoffService } from "./state/handoff-service"
 
 export interface HandoffHandlerDeps {
   repo: Repo
@@ -33,76 +33,39 @@ export function registerHandoffHandler(deps: HandoffHandlerDeps): () => void {
     now = () => Date.now(),
     scanMs = 60_000,
   } = deps
+  const service = new HandoffService(repo)
 
   const onRequested = (e: HandoffRequested) => {
-    const accepted = repo.transaction(() => {
-      // 已在人工模式 → 不重复建单(避免连刷「人工」时产生重复工单)
-      if (repo.isHumanMode(e.sessionKey)) return false
-
-      repo.setHumanMode(e.sessionKey, true)
-      if (e.lastQuestion) repo.setLastQuestion(e.sessionKey, e.lastQuestion)
-      repo.createTicket(e.sessionKey, e.lastQuestion || "用户请求转人工")
-      return true
-    })
-    if (!accepted) {
-      bus.emit("action.send", {
-        channel: e.channel,
-        chatId: e.chatId,
-        text: "人工客服转接处理中。",
-      })
-      return
-    }
-
-    repo.insertResolution("handoff", {
+    const doNotify = shouldNotify
+      ? shouldNotify(e.channel, e.chatId)
+      : notifyAdmin
+    service.requestHandoff({
       sessionKey: e.sessionKey,
       channel: e.channel,
       chatId: e.chatId,
       userId: e.userId,
-      detail: "human",
+      lastQuestion: e.lastQuestion,
+      reason: e.reason,
+      adminSurface,
+      notifyUser: true,
+      notifyAdmin: doNotify,
     })
-
-    bus.emit("action.send", {
-      channel: e.channel,
-      chatId: e.chatId,
-      text: "已转接人工客服。群管会回复；期间暂停自动答复。",
-    })
-
-    const doNotify = shouldNotify
-      ? shouldNotify(e.channel, e.chatId)
-      : notifyAdmin
-    if (doNotify && adminSurface) {
-      const q = (e.lastQuestion || "").slice(0, 200)
-      bus.emit("action.send", {
-        channel: adminSurface.channel,
-        chatId: adminSurface.chatId,
-        text: `【转人工】会话 ${e.sessionKey}\n用户 ${e.userId} 在 ${e.channel}:${e.chatId}\n问题:${q || "(无)"}\n恢复自动答:!resume ${e.sessionKey}`,
-      })
-    }
   }
 
   const onResumed = (e: HandoffResumed) => {
-    const resumed = repo.transaction(() => {
-      if (!repo.isHumanMode(e.sessionKey)) return false
-      repo.setHumanMode(e.sessionKey, false)
-      repo.closeOpenTicketsForSession(e.sessionKey)
-      return true
+    const res = service.resumeHandoff({
+      sessionKey: e.sessionKey,
+      by: e.by,
+      adminSurface,
+      notifyUser: true,
+      notifyAdmin: true,
     })
-    if (!resumed) return
-
-    // 用 parseSessionKey(兼容历史两段键),禁止 Number(sessionKey.split(":")[0])
-    const parsed = parseSessionKey(legacySessionKeyToCanonical(e.sessionKey))
-    if (parsed) {
-      bus.emit("action.send", {
-        channel: parsed.channel,
-        chatId: parsed.chatId,
-        text: "已恢复自动客服。有问题请 @我。",
-      })
-    }
-    if (adminSurface) {
+    // 管理群手动敲 !resume <key> 但目标不在人工模式(如敲错 sessionKey)时给出诊断回执
+    if (!res.changed && e.by === "admin" && adminSurface) {
       bus.emit("action.send", {
         channel: adminSurface.channel,
         chatId: adminSurface.chatId,
-        text: `已恢复自动答: ${e.sessionKey}${e.by ? ` (${e.by})` : ""}`,
+        text: `未找到处于人工接待中的会话 ${e.sessionKey}（请核对 sessionKey 是否完整准确）。`,
       })
     }
   }
@@ -122,11 +85,18 @@ export function registerHandoffHandler(deps: HandoffHandlerDeps): () => void {
     }
   }
 
-  bus.on("handoff.requested", onRequested)
-  bus.on("handoff.resumed", onResumed)
   const timer = setInterval(tick, scanMs)
-  // 启动时也扫一次,避免长时间未启动积压
-  tick()
+  try {
+    bus.on("handoff.requested", onRequested)
+    bus.on("handoff.resumed", onResumed)
+    // 启动时也扫一次,避免长时间未启动积压
+    tick()
+  } catch (err) {
+    bus.off("handoff.requested", onRequested)
+    bus.off("handoff.resumed", onResumed)
+    clearInterval(timer)
+    throw err
+  }
 
   return () => {
     bus.off("handoff.requested", onRequested)

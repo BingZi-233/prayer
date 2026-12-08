@@ -6,26 +6,32 @@ import { Notice } from "@/components/admin/notice"
 import type { Overview, Status } from "@/components/live-provider"
 import { CHANNEL_META } from "@/lib/core/chat/channel-meta"
 
-// 首页待处理事项条:人工会话、通道异常、投递积压。
+// 首页待处理事项条:人工会话、待审核反思、通道异常、投递积压。
 export function AlertsNotice({
   ov,
   s,
   outboxPending,
   outboxSending,
   outboxFailed,
+  reflectionPending = 0,
 }: {
   ov: Overview | null
   s: Status | null
   outboxPending: number
   outboxSending: number
   outboxFailed: number
+  reflectionPending?: number
 }) {
+  const hasChannelIssue = Boolean(
+    s?.channels.some((c) => !c.connected || !!c.lastError)
+  )
+
   return (
     <Notice
       variant="warning"
       icon={<LifeBuoy className="size-4" />}
       title="有待处理事项"
-      description="请尽快处理人工会话、通道连接或投递队列。"
+      description="请尽快处理人工会话、待审知识、通道连接或投递队列。"
     >
       {(ov?.humanSessions ?? 0) > 0 && (
         <Link
@@ -36,6 +42,28 @@ export function AlertsNotice({
           data-size="sm"
         >
           人工会话 {ov!.humanSessions}
+        </Link>
+      )}
+      {reflectionPending > 0 && (
+        <Link
+          href="/admin/reflection"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          data-slot="button"
+          data-variant="outline"
+          data-size="sm"
+        >
+          待审反思 {reflectionPending}
+        </Link>
+      )}
+      {hasChannelIssue && (
+        <Link
+          href="/admin/config"
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          data-slot="button"
+          data-variant="outline"
+          data-size="sm"
+        >
+          检查渠道配置
         </Link>
       )}
       {s?.channels.map(

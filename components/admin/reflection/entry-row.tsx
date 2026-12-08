@@ -5,13 +5,15 @@ import { Check, X, FileUp } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Spinner } from "@/components/ui/spinner"
 import { RelativeTime } from "@/components/relative-time"
 import { ItemCard } from "@/components/admin/item-card"
+import { ChannelBadge } from "@/components/admin/sessions/channel-badge"
+import type { ChannelId } from "@/lib/core/chat/types"
+import { fetchApi } from "@/lib/core/http-client"
 import { reviewBadge, reviewNoteLine } from "./review-label"
 import type { Entry, EntryDetail } from "./types"
 
-// 单条条目行:列表只带预览截断(SQL 内截断),首次展开才拉单条详情拿全文
-// (摘要随推送重取,全文按需,避免响应到 MB 级)
 export function EntryRow({
   e,
   acting,
@@ -20,6 +22,7 @@ export function EntryRow({
   onSelect,
   onAct,
   groupName,
+  chatName,
 }: {
   e: Entry
   acting: number | null
@@ -28,39 +31,49 @@ export function EntryRow({
   onSelect: (checked: boolean) => void
   onAct: (id: number, action: "approve" | "reject" | "promote") => void
   groupName: (id: number) => string
+  chatName?: (channel: ChannelId, chatId: string) => string
 }) {
   const [detail, setDetail] = useState<EntryDetail | null>(null)
+  const [detailSig, setDetailSig] = useState<string>("")
   const [pending, setPending] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+
+  const currentSig = `${e.status ?? ""}:${e.reviewState ?? ""}:${e.reviewAttempts ?? 0}:${e.reviewNote ?? ""}`
+  const validDetail = detail && detailSig === currentSig ? detail : null
 
   const truncated = e.contentLen != null && e.contentLen > e.content.length
   const hasSource = Boolean(e.question || e.answer)
   const st = e.status ?? "approved"
   const badge = reviewBadge(e)
   const selectable = st === "pending"
+  const isThisRowActing = acting === e.id
+
+  const channel = (e.channel as ChannelId | undefined) ?? undefined
   const groupLabel =
-    e.groupId != null && e.groupId !== 0
-      ? groupName(e.groupId)
-      : e.chatId === "0"
-        ? "全局"
-        : e.chatId
-          ? `${e.channel ? `${e.channel} ` : ""}${e.chatId}`
-          : "全局"
-  // 详情接口与列表同源,展开后以详情为准(列表随推送重取,可能已更新)
-  const noteLine = reviewNoteLine(detail ?? e)
+    channel && e.chatId && e.chatId !== "0" && chatName
+      ? chatName(channel, e.chatId)
+      : e.groupId != null && e.groupId !== 0
+        ? groupName(e.groupId)
+        : e.chatId === "0"
+          ? "全局"
+          : e.chatId
+            ? `${e.channel ? `${e.channel} ` : ""}${e.chatId}`
+            : "全局"
+
+  const noteLine = reviewNoteLine(validDetail ?? e)
 
   async function load() {
-    if (detail || pending) return
+    if (validDetail || pending) return
     setPending(true)
     setErr(null)
     try {
-      const r = await fetch(`/api/reflection/entries/${e.id}`).then((x) =>
-        x.json()
-      )
-      if (r.ok) setDetail(r.data as EntryDetail)
-      else setErr(r.error ?? "加载失败")
-    } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "网络错误")
+      const r = await fetchApi<EntryDetail>(`/api/reflection/entries/${e.id}`)
+      if (r.ok) {
+        setDetail(r.data)
+        setDetailSig(currentSig)
+      } else {
+        setErr(r.error ?? "加载失败")
+      }
     } finally {
       setPending(false)
     }
@@ -78,7 +91,10 @@ export function EntryRow({
               aria-label={`选择反思条目 ${e.id}`}
             />
           ) : null}
-          <Badge variant="secondary">群 {groupLabel}</Badge>
+          {channel && e.chatId && e.chatId !== "0" ? (
+            <ChannelBadge channel={channel} />
+          ) : null}
+          <Badge variant="secondary">{groupLabel}</Badge>
           {st === "rejected" ? (
             <Badge variant="destructive">已驳回</Badge>
           ) : st === "pending" ? (
@@ -95,41 +111,59 @@ export function EntryRow({
             <span className="text-muted-foreground">时间</span>
             <RelativeTime ts={e.ts} />
           </span>
-          <span className="ml-auto flex gap-1">
+          <span className="ml-auto flex flex-wrap gap-1">
             {st !== "approved" && (
               <Button
                 size="sm"
                 variant="ghost"
+                className="h-7 px-2 text-xs"
                 disabled={acting != null || batchActing != null}
                 onClick={() => onAct(e.id, "approve")}
                 title={st === "pending" ? "审核入库" : "恢复入库"}
                 aria-label={st === "pending" ? "审核入库" : "恢复入库"}
               >
-                <Check data-icon="inline-start" />
+                {isThisRowActing ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <Check data-icon="inline-start" />
+                )}
+                {st === "pending" ? "入库" : "恢复"}
               </Button>
             )}
             {st !== "rejected" && (
               <Button
                 size="sm"
                 variant="ghost"
+                className="h-7 px-2 text-xs"
                 disabled={acting != null || batchActing != null}
                 onClick={() => onAct(e.id, "reject")}
                 title="驳回"
                 aria-label="驳回"
               >
-                <X data-icon="inline-start" />
+                {isThisRowActing ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <X data-icon="inline-start" />
+                )}
+                驳回
               </Button>
             )}
             {st === "approved" && (
               <Button
                 size="sm"
                 variant="ghost"
+                className="h-7 px-2 text-xs"
                 disabled={acting != null || batchActing != null}
                 onClick={() => onAct(e.id, "promote")}
                 title="升格为正式文档"
                 aria-label="升格为正式文档"
               >
-                <FileUp data-icon="inline-start" />
+                {isThisRowActing ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <FileUp data-icon="inline-start" />
+                )}
+                {isThisRowActing ? "升格中…" : "升格"}
               </Button>
             )}
           </span>
@@ -175,21 +209,21 @@ export function EntryRow({
             )}
             {truncated && (
               <p className="whitespace-pre-wrap">
-                {err ? `加载失败:${err}` : (detail?.content ?? "加载中…")}
+                {err ? `加载失败:${err}` : (validDetail?.content ?? "加载中…")}
               </p>
             )}
             {(e.question || e.answer) && (
               <>
-                {(detail?.question ?? e.question) && (
+                {(validDetail?.question ?? e.question) && (
                   <p className="whitespace-pre-wrap">
                     <span className="text-muted-foreground">问:</span>
-                    {detail?.question ?? e.question}
+                    {validDetail?.question ?? e.question}
                   </p>
                 )}
-                {(detail?.answer ?? e.answer) && (
+                {(validDetail?.answer ?? e.answer) && (
                   <p className="whitespace-pre-wrap">
                     <span className="text-muted-foreground">答:</span>
-                    {detail?.answer ?? e.answer}
+                    {validDetail?.answer ?? e.answer}
                   </p>
                 )}
               </>

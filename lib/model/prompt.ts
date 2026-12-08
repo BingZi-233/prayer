@@ -12,6 +12,8 @@ export interface AgentMedia {
   images?: { data: string; mediaType: string }[]
   quoted?: string
   forwarded?: string
+  /** 外部取消信号(如热重载停机或回合被重置/转人工中断) */
+  signal?: AbortSignal
 }
 
 // 折叠引用/转发为文本前言,与正文拼接;用户侧文本一律 sanitize,防 MiniMax new_sensitive

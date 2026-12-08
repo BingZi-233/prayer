@@ -13,6 +13,16 @@ export function retryDelayMs(attempts: number): number {
   return Math.min(60000, 1000 * Math.pow(2, Math.max(0, attempts - 1)))
 }
 
+/**
+ * 判定通道发送异常是否为不可恢复的永久性拒收(如机器人被移出群聊、会话不存在、无权限、参数永久非法)。
+ * 命中后立即标记死信(deadAt)，避免每分钟重撞平台接口造成封控与日志风暴。
+ */
+export function isPermanentDeliveryError(error: string): boolean {
+  return /\b(chat not found|bot was kicked|bot was blocked|user is deactivated|have no rights to send|not enough rights|group_id not found|invalid openid)\b/i.test(
+    error
+  )
+}
+
 export function recordDelivery(
   now: () => number,
   action: Pick<
@@ -48,11 +58,14 @@ export function failDelivery(
   logOutboxFailure: OutboxFailureLog
 ): void {
   const safeError = redactDiagnostic(error)
+  const ts = now()
+  const deadAt = isPermanentDeliveryError(error) ? ts : undefined
   const marked = outbox?.markFailed(
     record.id,
     safeError,
-    now() + retryDelayMs(record.attempts),
-    record.claimToken
+    ts + retryDelayMs(record.attempts),
+    record.claimToken,
+    deadAt !== undefined ? { deadAt } : undefined
   )
   if (marked) recordDelivery(now, action, "failed", safeError, logOutboxFailure)
 }

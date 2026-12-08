@@ -37,6 +37,14 @@ export function parseTelegramUpdate(
 
   const botMentioned = isBotMentioned(message, ctx.botUsername, ctx.botId)
   const rawText = stripBotMention(text, entities, ctx.botUsername, ctx.botId)
+  const reply = message.reply_to_message
+  const isForumRootReply =
+    reply != null &&
+    "forum_topic_created" in reply &&
+    Boolean(reply.forum_topic_created)
+  const repliedToBot =
+    !isForumRootReply && reply?.from?.id != null && reply.from.id === ctx.botId
+  const isSelf = from.id === ctx.botId
 
   return {
     channel: "tg",
@@ -46,6 +54,9 @@ export function parseTelegramUpdate(
     rawText,
     atList: collectAtList(entities),
     botMentioned,
+    ...(repliedToBot ? { repliedToBot: true } : {}),
+    ...(reply?.from?.id != null ? { quotedUserId: String(reply.from.id) } : {}),
+    ...(isSelf ? { isSelf: true } : {}),
     quoted: extractQuoted(message),
     forwarded: extractForwarded(message),
     images: [],

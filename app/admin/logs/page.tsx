@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
@@ -10,11 +11,13 @@ import {
   SearchX,
   Search,
   ChevronRight,
+  X,
 } from "lucide-react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { Button } from "@/components/ui/button"
@@ -142,22 +145,41 @@ export default function LogsPage() {
   )
   const [query, setQuery] = useState("")
   const [paused, setPaused] = useState(false)
+  const [frozenLogs, setFrozenLogs] = useState<Log[] | null>(null)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const parentRef = useRef<HTMLDivElement>(null)
+
+  const activeLogs = paused && frozenLogs ? frozenLogs : logs
+
+  // 暂停期间环形缓冲区继续接收的新日志条数（不顶走当前展开检视的行）
+  const bufferedCount = useMemo(() => {
+    if (!paused || !frozenLogs || frozenLogs.length === 0) return 0
+    const lastFrozenSeq = frozenLogs[frozenLogs.length - 1].seq
+    let count = 0
+    for (let i = logs.length - 1; i >= 0; i--) {
+      if (logs[i].seq > lastFrozenSeq) count += 1
+      else break
+    }
+    return count
+  }, [paused, frozenLogs, logs])
 
   // level + 搜索过滤;顺序即写入顺序(时间线),不做任何合并
   const shown = useMemo(
     () =>
-      logs
+      activeLogs
         .map((l) => ({
           ...l,
           msg: stripAnsi(l.msg),
           raw: l.raw ? stripAnsi(l.raw) : l.raw,
         }))
         .filter((l) => levels.has(l.level))
-        .filter((l) => !query.trim() || searchBlob(l).includes(query.toLowerCase())),
-    [logs, levels, query]
+        .filter(
+          (l) => !query.trim() || searchBlob(l).includes(query.toLowerCase())
+        ),
+    [activeLogs, levels, query]
   )
+
+  const lastShownSeq = shown.length > 0 ? shown[shown.length - 1].seq : -1
 
   // 虚拟滚动:仅渲染可视区行,变高(展开详情)由 measureElement 自动重测。
   // 日志全量渲染会卡,虚拟化后 DOM 只保留可视区 + overscan。
@@ -171,12 +193,22 @@ export default function LogsPage() {
     getItemKey: (i) => rowKey(shown[i]),
   })
 
-  // 追新:未暂停时滚到最新一条
+  // 追新:按最新一条的 seq 触发(而非仅 shown.length)，解决达 2000 条环形上限后不再追新的问题
   useEffect(() => {
     if (!paused && shown.length > 0) {
       virtualizer.scrollToIndex(shown.length - 1, { align: "end" })
     }
-  }, [shown.length, paused, virtualizer])
+  }, [lastShownSeq, shown.length, paused, virtualizer])
+
+  function togglePause() {
+    if (paused) {
+      setPaused(false)
+      setFrozenLogs(null)
+    } else {
+      setFrozenLogs(logs)
+      setPaused(true)
+    }
+  }
 
   function toggleLevel(lv: string) {
     setLevels((prev) => {
@@ -208,7 +240,7 @@ export default function LogsPage() {
     <PageShell>
       <PageHeader
         title="运行日志"
-        description={`按时间线逐条输出运行日志，内存保留最近 2000 条，重启后清空。当前 ${shown.length} / ${logs.length} 条。`}
+        description={`按时间线逐条输出运行日志，内存保留最近 2000 条，重启后清空。当前 ${shown.length} / ${activeLogs.length} 条${paused ? "（已冻结快照）" : ""}。`}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +252,19 @@ export default function LogsPage() {
             placeholder="搜索 scope / 群 / 文案…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="搜索运行日志"
           />
+          {query && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                size="icon-xs"
+                onClick={() => setQuery("")}
+                aria-label="清空搜索"
+              >
+                <X />
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
         </InputGroup>
         {(["info", "warn", "error"] as const).map((lv) => {
           const on = levels.has(lv)
@@ -228,21 +272,29 @@ export default function LogsPage() {
             <Badge
               key={lv}
               variant={on ? levelStyle(lv).badge : "outline"}
+              render={
+                <button
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggleLevel(lv)}
+                />
+              }
               className={cn("cursor-pointer select-none", !on && "opacity-45")}
-              onClick={() => toggleLevel(lv)}
             >
               {LEVEL_LABEL[lv]}
             </Badge>
           )
         })}
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setPaused((p) => !p)}>
+          <Button variant="ghost" size="sm" onClick={togglePause}>
             {paused ? (
               <Play data-icon="inline-start" />
             ) : (
               <Pause data-icon="inline-start" />
             )}
-            {paused ? "继续滚动" : "暂停滚动"}
+            {paused
+              ? `继续滚动${bufferedCount > 0 ? ` (+${bufferedCount})` : ""}`
+              : "暂停滚动"}
           </Button>
           <Button variant="ghost" size="sm" onClick={copyAll}>
             <Copy data-icon="inline-start" />
@@ -404,9 +456,18 @@ export default function LogsPage() {
                                       className="flex items-center gap-1.5"
                                     >
                                       <span className="opacity-55">{k}</span>
-                                      <span className="text-foreground/80 tabular-nums">
-                                        {v}
-                                      </span>
+                                      {k === "session" ? (
+                                        <Link
+                                          href={`/admin/sessions?key=${encodeURIComponent(v)}`}
+                                          className="text-primary underline-offset-4 tabular-nums hover:underline"
+                                        >
+                                          {v}
+                                        </Link>
+                                      ) : (
+                                        <span className="text-foreground/80 tabular-nums">
+                                          {v}
+                                        </span>
+                                      )}
                                     </span>
                                   ))}
                                 </div>

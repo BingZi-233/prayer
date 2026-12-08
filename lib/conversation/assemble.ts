@@ -15,6 +15,7 @@ import { makeAnswerabilityClassifier } from "./answerability"
 import { registerHandoffHandler } from "./handoff-handler"
 import { registerResolutionRecorder } from "./resolution-recorder"
 import { registerDeliveryRecorder } from "./delivery-recorder"
+import { registerOperationalRetention } from "../core/db/retention/scheduler"
 import type { GroupPolicy } from "../core/config-store"
 import type { ChannelId, ChatRef } from "../core/chat/types"
 import { getGroupPolicy } from "../core/chat/enabled-chats"
@@ -122,6 +123,15 @@ export function assemble(deps: AssembleDeps): () => void {
   try {
     cleanups.push(registerResolutionRecorder(repo))
     cleanups.push(registerDeliveryRecorder(repo))
+    cleanups.push(
+      registerOperationalRetention({
+        repo,
+        enabledChats,
+        groupMessageKeepMs:
+          (deps.reflectLookbackMs ?? 7_200_000) +
+          (deps.reflectSettleMs ?? 600_000),
+      })
+    )
     cleanups.push(registerErrorHandler({ supportUrl: deps.supportUrl }))
     cleanups.push(
       registerHandoffHandler({
@@ -150,6 +160,7 @@ export function assemble(deps: AssembleDeps): () => void {
         store,
         classify: makeIntentClassifier({ brand: deps.brand }),
         ackEnabled: deps.ackEnabled !== false,
+        supportUrl: deps.supportUrl,
         recordBotReply: (q) => {
           repo.bufferGroupMessage(q.channel, q.chatId, "bot", "bot", q.text)
         },

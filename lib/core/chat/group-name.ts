@@ -6,6 +6,7 @@ import {
   parseSessionKey,
 } from "@/lib/core/chat/ids"
 import type { ChannelId } from "@/lib/core/chat/types"
+import { fetchApi } from "@/lib/core/http-client"
 
 /** 与服务端 name-cache 一致:24h */
 const CLIENT_NAME_TTL_MS = 24 * 60 * 60 * 1000
@@ -66,8 +67,7 @@ async function loadGroups(): Promise<ChatNameMap> {
   if (groupsCache && alive(groupsCache.exp)) return groupsCache.data
   if (groupsInflight) return groupsInflight
 
-  groupsInflight = fetch("/api/chats/names")
-    .then((x) => x.json())
+  groupsInflight = fetchApi<unknown>("/api/chats/names")
     .then((r) => {
       if (!r.ok) return groupsCache?.data ?? {}
       const data = ingestNameRows(r.data)
@@ -112,15 +112,13 @@ async function loadMembers(
   const pending = membersInflight.get(key)
   if (pending) return pending
 
-  const p = fetch(`/api/onebot/members?group=${groupId}`)
-    .then((x) => x.json())
+  const p = fetchApi<{ userId: number; name: string }[]>(
+    `/api/onebot/members?group=${groupId}`
+  )
     .then((r) => {
       if (!r.ok) return hit?.data ?? {}
       const data = Object.fromEntries(
-        (r.data as { userId: number; name: string }[]).map((m) => [
-          `${groupId}:${m.userId}`,
-          m.name,
-        ])
+        r.data.map((m) => [`${groupId}:${m.userId}`, m.name])
       ) as Record<string, string>
       membersByChat.set(key, {
         data,
@@ -287,4 +285,19 @@ export function useMemberNames(keys: string[]) {
   }, [joined])
 
   return (key: string) => map[key] || ""
+}
+
+/** 统一会话显示名称：优先拼接群名与成员名片，供会话页与人工队列页复用。 */
+export function formatSessionDisplayName(
+  key: string,
+  chatName: (channel: ChannelId, chatId: string) => string,
+  fallbackLabel: (key: string) => string,
+  memberNick: (key: string) => string
+): string {
+  const parts = sessionKeyParts(key)
+  if (!parts) return fallbackLabel(key)
+  const nick = memberNick(key)
+  const gName = chatName(parts.channel, parts.chatId)
+  if (nick) return `${gName} · ${nick} (${parts.userId})`
+  return parts.userId ? `${gName} · ${parts.userId}` : gName
 }

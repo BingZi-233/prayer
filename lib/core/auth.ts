@@ -105,8 +105,7 @@ export function clientIp(
   }
 
   // `NextRequest` itself does not expose this field today, but Node adapters
-  // and some hosts attach it. It is server-side metadata, unlike request
-  // headers, so it remains usable when TRUST_PROXY=false.
+  // and custom server.ts attach trusted server-side socket metadata.
   if (!(req instanceof Headers)) {
     const address =
       (typeof req.ip === "string" && req.ip) ||
@@ -116,6 +115,8 @@ export function clientIp(
         req.connection.remoteAddress)
     if (address && isIp(address)) return address
   }
+  const internalSocketIp = headers.get("x-prayer-socket-ip")?.trim()
+  if (internalSocketIp && isIp(internalSocketIp)) return internalSocketIp
   return "unknown"
 }
 
