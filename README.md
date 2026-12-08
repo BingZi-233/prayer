@@ -201,7 +201,7 @@ pnpm start
 
 访问 <http://localhost:3000/admin>，在配置页完成通道、生效会话和管理面设置。
 
-> `pnpm start` 运行仓库根的 `server.ts`（Next.js custom server，需 Node 24+），同端口承载管理后台的实时推送 WebSocket（`/api/live`）。端口与监听地址用 `PORT`（默认 3000）、`HOSTNAME`（默认 `0.0.0.0`）调整。前面若有反向代理，须透传 `Upgrade` / `Connection` 头，否则后台不会实时刷新。
+> `pnpm start` 运行仓库根的 `server.ts`（Next.js custom server，需 Node 24+），同端口承载管理后台的实时推送 WebSocket（`/api/live`）。端口用 `PORT`（默认 3000）。未设置 `HOST` 时监听全部网卡，有 IPv6 则同时接受 IPv4 与 IPv6。前面若有反向代理，须透传 `Upgrade` / `Connection` 头，否则后台不会实时刷新。
 
 > `pnpm dev` 只适合开发管理后台。默认也会自动启动客服运行时；做只读 UI 验证时，可使用 `DB_PATH="$(mktemp -d)/agent.db" PRAYER_SKIP_RUNTIME_BOOT=1 pnpm dev` 跳过该自动启动。此开关不阻止显式的运行时重启、配置或插件写操作，不能当作写操作沙箱。生产客服 Agent 依赖真实 Node runtime 和本地 `claude` 可执行文件，生产环境必须使用 `pnpm build && pnpm start` 或 PM2。
 

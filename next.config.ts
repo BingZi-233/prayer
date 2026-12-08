@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     "sqlite-vec",
     "@huggingface/transformers",
     "grammy",
+    "sharp",
   ],
   // 构建产物目录可用 NEXT_DIST_DIR 覆盖(默认 .next 不变):
   // 生产实例由 pm2 跑 server.ts 直接服务 .next,验证构建时指到别的目录,

@@ -58,14 +58,44 @@ describe("downloadTelegramImage", () => {
     )
   })
 
-  it("file_size 超 maxBytes → null", async () => {
+  it("file_size 超过可下载上限 → 不请求文件", async () => {
+    const fetchFn = vi.fn()
     const r = await downloadTelegramImage("fid", {
       token,
-      maxBytes: 10,
+      downloadMaxBytes: 10,
       getFile: async () => ({ file_path: "a.jpg", file_size: 11 }),
-      fetchFn: vi.fn() as never,
+      fetchFn: fetchFn as never,
     })
     expect(r).toBeNull()
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it("超过模型上限的原图下载后压缩", async () => {
+    const fit = vi.fn(async () => ({
+      data: Buffer.from([7]),
+      mediaType: "image/jpeg" as const,
+    }))
+    const fetchFn = vi.fn(async () => ({
+      ok: true,
+      arrayBuffer: async () => new Uint8Array(32).buffer,
+      headers: {
+        get: (k: string) => (k === "content-type" ? "image/jpeg" : null),
+      },
+    }))
+    const r = await downloadTelegramImage("fid", {
+      token,
+      maxBytes: 8,
+      downloadMaxBytes: 100,
+      fit,
+      getFile: async () => ({ file_path: "a.jpg", file_size: 32 }),
+      fetchFn: fetchFn as never,
+    })
+    expect(fetchFn).toHaveBeenCalledOnce()
+    expect(fit).toHaveBeenCalledOnce()
+    expect(r).toEqual({
+      data: Buffer.from([7]).toString("base64"),
+      mediaType: "image/jpeg",
+    })
   })
 
   it("content-type 非 image 且扩展名非图 → null", async () => {

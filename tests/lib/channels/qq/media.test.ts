@@ -80,7 +80,7 @@ describe("fetchImageBase64", () => {
     ).rejects.toThrow()
   })
 
-  it("content-length 超过 maxBytes → 不读 body 直接抛错", async () => {
+  it("content-length 超过可下载上限 → 不读 body 直接抛错", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
@@ -90,26 +90,49 @@ describe("fetchImageBase64", () => {
         },
         headers: {
           get: (k: string) =>
-            k === "content-length" ? String(6 * 1024 * 1024) : null,
+            k === "content-length" ? String(21 * 1024 * 1024) : null,
         },
       }))
     )
     await expect(fetchImageBase64("http://x/big.jpg")).rejects.toThrow(
-      "大小上限"
+      "可下载上限"
     )
   })
 
-  it("实际字节数超过 maxBytes → 抛错", async () => {
+  it("超过模型上限的原图下载后压缩再返回", async () => {
+    const fit = vi.fn(async () => ({
+      data: Buffer.from([4, 5]),
+      mediaType: "image/jpeg" as const,
+    }))
+    const r = await fetchImageBase64("http://x/big.jpg", {
+      maxBytes: 4,
+      fit,
+      fetchFn: (async () => ({
+        ok: true,
+        arrayBuffer: async () => new Uint8Array(8).buffer,
+        headers: {
+          get: (k: string) => (k === "content-type" ? "image/png" : null),
+        },
+      })) as unknown as typeof fetch,
+    })
+    expect(fit).toHaveBeenCalledOnce()
+    expect(r).toEqual({
+      data: Buffer.from([4, 5]).toString("base64"),
+      mediaType: "image/jpeg",
+    })
+  })
+
+  it("实际字节数超过可下载上限 → 抛错", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
         ok: true,
-        arrayBuffer: async () => new Uint8Array(6 * 1024 * 1024).buffer,
+        arrayBuffer: async () => new Uint8Array(21 * 1024 * 1024).buffer,
         headers: { get: () => null },
       }))
     )
     await expect(fetchImageBase64("http://x/big2.jpg")).rejects.toThrow(
-      "大小上限"
+      "可下载上限"
     )
   })
 
